@@ -224,17 +224,19 @@ function feuilleLigne(l) {
   courant = C.moisDe(new Date());
   let type = l?.type || 'D', categorie = l?.categorie || '', modele = l?.modele || '', choisi = !!l;
   const montant = champMontant(l?.montant), date = h('input', { id: 's-date', type: 'date', value: l ? l.date || '' : C.jourIso(new Date()), onchange: () => dessiner() });
-  const proches = h('div', { className: 'puces proches' }), choixType = h('div', { className: 'choix' }), choixCat = h('div', { className: 'puces' });
+  const proches = h('div', { className: 'puces proches' }), choixType = h('div', { className: 'choix glisse' }), choixCat = h('div', { className: 'puces' });
   const libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: 'Ex. : Pizza', enterKeyHint: 'done', value: l?.libelle || '', oninput: proposerCat });
   const moisVise = () => date.value.slice(0, 7) || l?.mois || courant;
   function proposerCat() {
     if (!choisi) { const p = C.proposer(data, libelle.value, type); categorie = p?.categorie || ''; modele = p?.modele && actifs().some(f => f.id === p.modele) ? p.modele : ''; }
     dessiner();
   }
+  function changerType(t) { if (t !== type) { type = t; modele = ''; } proposerCat(); }
   const actifs = () => C.detailMois(data, moisVise()).fixes.filter(f => f.type === type && (f.avecTickets || f.id === modele));
   function dessiner() {
     montant.className = type === 'R' ? 'pos' : 'neg';
-    choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', className: t === 'R' ? 'entre' : 'sort', 'aria-pressed': String(type === t), onclick() { type = t; modele = ''; proposerCat(); } }, nom)));
+    choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', className: t === 'R' ? 'entre' : 'sort', 'aria-pressed': String(type === t), onclick: () => changerType(t) }, nom)));
+    choixType.style.setProperty('--p', type === 'R' ? 1 : 0); choixType.classList.toggle('revenu', type === 'R');
     proches.replaceChildren(...C.libellesProches(data, libelle.value, type).map(n => h('button', { type: 'button', className: 'puce', onclick() { libelle.value = n; proposerCat(); } }, n)));
     const puce = (nom, cat, actif, action) => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(actif), onclick() { choisi = true; action(); dessiner(); } }, point(cat), nom);
     choixCat.replaceChildren(
@@ -261,7 +263,29 @@ function feuilleLigne(l) {
     ecrire([{ doc: ['lignes', id || crypto.randomUUID()], valeur }], l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés en ${C.nomMois(m).toLowerCase()}.`);
     if (vue === 'mois' && m !== mois) allerMois(m);
   });
+  glisserType($('feuille').querySelector('.corps'), choixType, () => type, changerType);
   if (!l) montant.focus();
+}
+// Glisser pour passer de Dépense à Revenu. Dans la feuille, comme des photos ; sur le bouton, le curseur suit le doigt.
+function glisserType(zone, bouton, lire, changer) {
+  let d = null;
+  const suivre = e => {
+    const dx = e.clientX - d.x, sens = d.surBouton ? 1 : -1, large = d.surBouton ? bouton.clientWidth / 2 : zone.clientWidth / 2;
+    return Math.max(0, Math.min(1, d.p + sens * dx / large));
+  };
+  const finir = (e, garder) => {
+    if (!d || e.pointerId !== d.id) return;
+    const { p, actif } = d, q = suivre(e); d = null; bouton.classList.remove('suit');
+    if (actif) changer(garder && Math.abs(q - p) > .25 ? (p ? 'D' : 'R') : p ? 'R' : 'D');
+  };
+  zone.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.isPrimary) d = { id: e.pointerId, x: e.clientX, y: e.clientY, p: lire() === 'R' ? 1 : 0, surBouton: bouton.contains(e.target), actif: false }; });
+  zone.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.actif) { if (Math.abs(e.clientX - d.x) < 10 || Math.abs(e.clientX - d.x) < Math.abs(e.clientY - d.y) * 1.3) return; d.actif = true; bouton.classList.add('suit'); }
+    const p = suivre(e); bouton.style.setProperty('--p', p); bouton.classList.toggle('revenu', p > .5);
+  });
+  zone.addEventListener('pointerup', e => finir(e, true));
+  zone.addEventListener('pointercancel', e => finir(e, false));
 }
 
 // Ligne fixe : pour un seul mois, ou pour ce mois et les suivants. Un mois passé ne se change que seul.
