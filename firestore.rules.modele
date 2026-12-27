@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Remplacer les deux identifiants dans la console Firebase seulement (Authentication > Users > UID).
+    function membre() {
+      return request.auth != null && request.auth.uid in ['UID_LEO', 'UID_MAILY'];
+    }
+    // Comptes perso : chacun lit et écrit les siens, jamais ceux de l'autre.
+    match /comptes/{uid}/{document=**} {
+      allow read, write: if membre() && request.auth.uid == uid;
+    }
+    // Tout le reste est refusé.
+  }
+}

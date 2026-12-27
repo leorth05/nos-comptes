@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Nos comptes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://*.googleapis.com; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101714" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nos comptes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="attente" role="status">Ouverture…</p>
+
+<main id="acces" hidden>
+  <form id="form-acces">
+    <img src="icone-192.png" alt="" width="72" height="72">
+    <h1>Nos comptes</h1>
+    <label for="mail">Adresse mail</label>
+    <input id="mail" type="email" autocomplete="username" autocapitalize="off" autocorrect="off" required>
+    <label for="mdp">Mot de passe</label>
+    <input id="mdp" type="password" autocomplete="current-password">
+    <p id="acces-info" role="alert"></p>
+    <button class="principal">Se connecter</button>
+    <button type="button" class="second" id="oubli">Choisir mon mot de passe</button>
+    <p class="aide">Première connexion ou mot de passe oublié : écris ton adresse, puis touche ce bouton. Tu recevras un mail.</p>
+  </form>
+</main>
+
+<div id="appli" hidden>
+  <p id="etat" role="status" hidden></p>
+  <main id="vue" tabindex="-1"></main>
+  <div id="message" role="status" hidden></div>
+  <nav>
+    <button data-vue="mois"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Mois</button>
+    <button data-vue="recherche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13M15.5 15.5L20 20"/></svg>Chercher</button>
+    <button data-vue="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5"/></svg>Réglages</button>
+    <button id="ajouter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter</button>
+  </nav>
+</div>
+
+<dialog id="feuille" aria-labelledby="feuille-titre"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
