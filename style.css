@@ -87,8 +87,8 @@ dialog>form,dialog>div{display:flex;flex-direction:column;height:100%}
 .choix{display:flex;background:var(--creux);border-radius:14px;padding:4px;margin-top:12px}
 .choix button{flex:1;min-height:46px;border-radius:11px;font-weight:650}
 .glisse{position:relative;touch-action:pan-y}.glisse button{position:relative;min-height:50px}
-.glisse::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:11px;background:#c5281f;transform:translateX(calc(var(--p,0)*100%));transition:transform .25s cubic-bezier(.3,.9,.3,1),background .2s}
-.glisse.revenu::before{background:#08754c}.glisse.suit::before{transition:background .2s}
+.glisse::before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:11px;background:#c5281f;transform:translateX(calc(var(--p,0)*100%));transition:transform .25s cubic-bezier(.3,.9,.3,1)}
+.glisse.revenu::before{background:#08754c}.glisse.suit::before{transition:none}
 .glisse:not(.revenu) .sort,.glisse.revenu .entre{color:#fff}
 @media (prefers-reduced-motion:reduce){.glisse::before{transition:none}}
 .puces{display:flex;flex-wrap:wrap;gap:8px}
