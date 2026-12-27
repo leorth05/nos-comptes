@@ -17,6 +17,26 @@ function h(tag, props = {}, ...enfants) {
   return e;
 }
 const icone = d => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return t.content.firstChild; };
+// Une couleur et un dessin par catégorie. Le vert et le rouge purs restent réservés aux revenus et aux dépenses.
+const STYLES = {
+  'compte-commun': ['#7a5af0', 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M16 11a3 3 0 1 0 0-6M3 19c0-3 2-5 5-5s5 2 5 5M16 14c3 0 5 2 5 5'],
+  voiture: ['#2f6fe4', 'M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v2M17 16v2'],
+  courses: ['#c26a00', 'M3 5h2l2 10h10l2-7H6M9 19v.01M16 19v.01'],
+  'sorties-resto': ['#d9482b', 'M5 4v4a2 2 0 0 0 4 0V4M7 4v16M16 20V4c-2 2-3 6 0 9'],
+  cadeaux: ['#d13c8b', 'M5 11v9h14v-9M3 8h18v3H3zM12 8v12M12 8c-4 0-5-4-2-4 1 0 2 2 2 4 0-2 1-4 2-4 3 0 2 4-2 4'],
+  shopping: ['#a63fc4', 'M5 8h14l1 12H4zM9 8a3 3 0 0 1 6 0'],
+  'sante-beaute': ['#c93a5e', 'M12 20C5 15 3 12 3 9a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3-2 6-9 11z'],
+  transport: ['#0c829c', 'M5 4h14v13H5zM5 11h14M8 17v3M16 17v3M8 14v.01M16 14v.01'],
+  'abonnements-banque': ['#596579', 'M3 6h18v12H3zM3 10h18M6 15h4'],
+  'sport-loisirs': ['#a07400', 'M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10'],
+  voyages: ['#1583b5', 'M3 12l18-8-6 17-4-7z'],
+  autres: ['#7b6f66', 'M6 12v.01M12 12v.01M18 12v.01'],
+  '': ['#3a52b4', 'M4 20h16M4 10h16l-8-6zM7 10v7M12 10v7M17 10v7'],
+  revenu: ['#0b8457', 'M12 5v14M6 13l6 6 6-6'],
+};
+const point = id => h('i', { className: 'point', style: `--c:${styleDe(id)[0]}` });
+const styleDe = id => STYLES[id] || ['#7b6f66', STYLES.autres[1]];
+const pastille = x => { const [c, d] = styleDe(x.type === 'R' ? 'revenu' : x.categorie || ''); return h('i', { className: 'pastille', style: `--c:${c}` }, icone(d)); };
 const CROIX = 'M6 6l12 12M18 6L6 18', PLUS = 'M12 5v14M5 12h14';
 
 let data = null, base = null, vue = 'mois', texteCherche = '';
@@ -46,49 +66,97 @@ function afficher() {
   if (!data) return;
   document.querySelectorAll('[data-vue]').forEach(b => b.dataset.vue === vue ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (vue === 'recherche' && $('cherche')) return resultats();
-  $('vue').className = vue === 'mois' && prevu(mois) ? 'prevu' : '';
-  $('vue').replaceChildren(...{ mois: voirMois, recherche: voirRecherche, reglages: voirReglages }[vue]());
+  $('vue').className = vue;
+  if (vue === 'mois') return afficherRuban();
+  $('vue').replaceChildren(...{ recherche: voirRecherche, reglages: voirReglages }[vue]());
   if (vue === 'recherche') resultats();
 }
-const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); scrollTo(0, 0); };
+const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); $('vue').scrollTop = 0; };
 const couleur = c => (c < 0 ? 'neg' : 'pos');
 const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const montantDe = x => h('span', { className: `montant${x.type === 'R' ? ' pos' : ''}` }, C.euros(x.montant, x.type === 'R' ? '+' : ''));
+const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'pos' : x.montant ? 'neg' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
 
 function ligneTransaction(l, enPlus = '', ticket = false) {
   const infos = [enPlus, l.date && jour(l.date), !ticket && nomCat(l.categorie)].filter(Boolean).join(' · ');
-  return h('li', {}, h('button', { className: `ligne${ticket ? ' ticket' : ''}`, 'data-id': l.id, onclick: () => feuilleLigne(l) }, h('span', {}, l.libelle, infos && h('small', {}, infos)), montantDe(l)));
+  return h('li', {}, h('button', { className: `ligne${ticket ? ' ticket' : ''}`, 'data-id': l.id, onclick: () => feuilleLigne(l) }, !ticket && pastille(l), h('span', {}, l.libelle, infos && h('small', {}, infos)), montantDe(l)));
 }
 function ligneFixe(x, m) {
   const n = x.tickets.length, infos = [nomCat(x.categorie),
     n ? `${n} ticket${n > 1 ? 's' : ''}${x.reel ? `, en plus de ${C.euros(x.prevu || 0)}` : x.prevu != null ? `, prévu ${C.euros(x.prevu)}` : ''}` : x.avecTickets && !x.reel && x.prevu != null && 'montant prévu'].filter(Boolean).join(' · ');
-  return [h('li', {}, h('button', { className: 'ligne', 'data-id': x.id, onclick: () => feuilleFixe(x.id, m, x.type) }, h('span', {}, x.libelle, infos && h('small', {}, infos)), x.vide ? h('span', { className: 'montant' }, 'vide') : montantDe(x))),
+  return [h('li', {}, h('button', { className: 'ligne', 'data-id': x.id, onclick: () => feuilleFixe(x.id, m, x.type) }, pastille(x), h('span', {}, x.libelle, infos && h('small', {}, infos)), x.vide ? h('span', { className: 'montant' }, 'vide') : montantDe(x))),
     ...x.tickets.map(t => ligneTransaction(t, '', true))];
 }
-function voirMois() {
+function pageMois(mois) {
   const { fixes, transactions } = C.detailMois(data, mois), t = C.totauxMois(data, mois), report = C.reportDe(data, mois);
-  const bouge = n => { mois = C.decaler(mois, n); afficher(); scrollTo(0, 0); };
-  const partie = (titre, type, total) => h('section', {}, h('h2', {}, titre, h('span', {}, C.euros(total))),
-    h('ul', { className: 'liste' }, fixes.filter(f => f.type === type).map(f => ligneFixe(f, mois))),
-    h('button', { className: 'ajout', onclick: () => feuilleFixe(null, mois, type) }, icone(PLUS), type === 'R' ? 'Un revenu fixe' : 'Une dépense fixe'));
+  const partie = (titre, type, total) => h('section', {}, h('h2', {}, titre, h('span', { className: type === 'R' ? 'pos' : 'neg' }, C.euros(total))),
+    h('ul', { className: 'liste' }, fixes.filter(f => f.type === type).map(f => ligneFixe(f, mois)),
+      h('li', {}, h('button', { className: 'ligne ajout', onclick: () => feuilleFixe(null, mois, type) }, h('i', { className: 'pastille' }, icone(PLUS)), h('span', {}, type === 'R' ? 'Ajouter un revenu fixe' : 'Ajouter une dépense fixe')))));
+  const part = t.revenus ? Math.min(100, Math.round(t.depenses * 100 / t.revenus)) : t.depenses ? 100 : 0;
   return [
-    h('div', { className: 'entete' },
-      h('button', { className: 'rond', 'aria-label': 'Mois précédent', onclick: () => bouge(-1) }, icone('M15 5l-7 7 7 7')),
-      h('h1', {}, C.nomMois(mois)),
-      h('button', { className: 'rond', 'aria-label': 'Mois suivant', onclick: () => bouge(1) }, icone('M9 5l7 7-7 7'))),
-    mois === courant ? h('p', { className: 'statut' }, 'Réel, mois en cours')
-      : h('button', { className: 'statut', onclick() { mois = courant; afficher(); } }, `${prevu(mois) ? 'Prévisionnel' : 'Réel'} · revenir à ce mois`),
     h('div', { className: 'resume' },
-      h('p', {}, h('span', {}, 'Revenus'), h('span', { className: 'pos' }, C.euros(t.revenus))),
-      h('p', {}, h('span', {}, 'Dépenses'), h('span', {}, C.euros(t.depenses))),
-      h('p', { className: 'grand' }, h('span', {}, 'Bilan net'), h('span', { className: couleur(t.bilan) }, C.euros(t.bilan))),
-      report != null && [h('p', { className: 'report' }, h('span', {}, "Report du mois d'avant"), h('span', {}, C.euros(report))),
-        h('p', { className: 'reste' }, h('span', {}, 'Reste avec le report'), h('span', { className: couleur(t.bilan + report) }, C.euros(t.bilan + report)))]),
+      h('div', { className: `hero ${prevu(mois) ? 'futur' : t.bilan < 0 ? 'rouge' : 'vert'}` },
+        h('p', { className: 'sur' }, prevu(mois) ? 'Bilan net prévu' : 'Bilan net'),
+        h('p', { className: 'grand' }, C.euros(t.bilan)),
+        h('div', { className: 'jauge', 'aria-hidden': 'true' }, h('i', { style: `width:${part}%` })),
+        h('p', { className: 'sous' }, t.revenus ? `${Math.round(t.depenses * 100 / t.revenus)} % des revenus ${prevu(mois) ? 'à dépenser' : 'dépensés'}` : 'Aucun revenu ce mois-ci'),
+        report != null && h('div', { className: 'reports' },
+          h('p', { className: 'report' }, h('span', {}, "Report du mois d'avant"), h('b', {}, C.euros(report))),
+          h('p', { className: 'reste' }, h('span', {}, 'Reste avec le report'), h('b', {}, C.euros(t.bilan + report))))),
+      h('div', { className: 'tuiles' },
+        h('p', { className: 'tuile entre' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
+        h('p', { className: 'tuile sort' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
     partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
   ];
 }
+/* Le ruban des mois : on glisse du doigt, l'iPhone gère l'élan et l'arrêt. 3 ans en arrière, 2 ans en avant.
+   Seuls les mois proches sont remplis. */
+const AVANT = 36, APRES = 24, origine = courant, calme = matchMedia('(prefers-reduced-motion: reduce)');
+const moisAu = i => C.decaler(origine, i - AVANT);
+const rang = m => Math.max(0, Math.min(AVANT + APRES, AVANT + (Number(m.slice(0, 4)) - Number(origine.slice(0, 4))) * 12 + Number(m.slice(5)) - Number(origine.slice(5))));
+const pages = Array.from({ length: AVANT + APRES + 1 }, () => h('div', { className: 'page' }));
+const ruban = h('div', { id: 'ruban' }, pages), entete = h('div', { className: 'entete' });
+let repos;
+function afficherRuban() {
+  const neuf = ruban.parentNode !== $('vue');
+  if (neuf) $('vue').replaceChildren(entete, ruban);
+  remplir(true); dessinerEntete();
+  if (neuf) placer();
+}
+function remplir(tout) {
+  const i = rang(mois);
+  pages.forEach((p, k) => {
+    p.inert = k !== i;
+    if (Math.abs(k - i) <= 2) { if (tout || !p.firstChild) p.replaceChildren(...pageMois(moisAu(k))); }
+    else if (p.firstChild) p.replaceChildren();
+  });
+}
+function dessinerEntete() {
+  const i = rang(mois), bouton = (nom, n, d) => h('button', { className: 'rond', 'aria-label': nom, disabled: !pages[i + n], onclick: () => allerMois(moisAu(rang(mois) + n), true) }, icone(d));
+  const garde = document.activeElement?.closest?.('.entete') && document.activeElement.getAttribute('aria-label');
+  entete.replaceChildren(bouton('Mois précédent', -1, 'M15 5l-7 7 7 7'),
+    h('div', { className: 'titre' }, h('h1', { 'aria-live': 'polite' }, C.nomMois(mois)),
+      mois === courant ? h('p', { className: 'statut reel' }, 'Réel · en cours')
+        : h('button', { className: `statut ${prevu(mois) ? 'futur' : 'reel'}`, 'aria-label': `${prevu(mois) ? 'Prévisionnel' : 'Réel'}, revenir au mois en cours`, onclick: () => allerMois(courant, true) }, `${prevu(mois) ? 'Prévisionnel' : 'Réel'} · revenir`)),
+    bouton('Mois suivant', 1, 'M9 5l7 7-7 7'));
+  if (garde) entete.querySelector(`[aria-label="${garde}"]`)?.focus();
+}
+const placer = doux => ruban.scrollTo({ left: rang(mois) * ruban.clientWidth, behavior: doux && !calme.matches ? 'smooth' : 'instant' });
+function allerMois(m, doux) {
+  const loin = Math.abs(rang(m) - rang(mois)) > 2;
+  if (doux && !loin && !calme.matches) return ruban.scrollTo({ left: rang(m) * ruban.clientWidth, behavior: 'smooth' });
+  mois = m; remplir(); dessinerEntete(); placer();
+}
+ruban.addEventListener('scroll', () => {
+  if (!ruban.clientWidth || !data) return;
+  const m = moisAu(Math.max(0, Math.min(pages.length - 1, Math.round(ruban.scrollLeft / ruban.clientWidth))));
+  if (m !== mois && rang(mois) !== rang(m)) { mois = m; remplir(); dessinerEntete(); }
+  clearTimeout(repos);
+  repos = setTimeout(() => pages.forEach((p, k) => { if (k !== rang(mois) && p.firstChild) p.scrollTop = 0; }), 250);
+}, { passive: true });
+let largeur = 0;
+new ResizeObserver(() => { if (ruban.clientWidth && ruban.clientWidth !== largeur) { largeur = ruban.clientWidth; placer(); } }).observe(ruban);
 
 /* ---------- Recherche ---------- */
 function voirRecherche() {
@@ -165,13 +233,14 @@ function feuilleLigne(l) {
   }
   const actifs = () => C.detailMois(data, moisVise()).fixes.filter(f => f.type === type && (f.avecTickets || f.id === modele));
   function dessiner() {
-    choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', 'aria-pressed': String(type === t), onclick() { type = t; modele = ''; proposerCat(); } }, nom)));
+    montant.className = type === 'R' ? 'pos' : 'neg';
+    choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', className: t === 'R' ? 'entre' : 'sort', 'aria-pressed': String(type === t), onclick() { type = t; modele = ''; proposerCat(); } }, nom)));
     proches.replaceChildren(...C.libellesProches(data, libelle.value, type).map(n => h('button', { type: 'button', className: 'puce', onclick() { libelle.value = n; proposerCat(); } }, n)));
-    const puce = (nom, actif, action) => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(actif), onclick() { choisi = true; action(); dessiner(); } }, nom);
+    const puce = (nom, cat, actif, action) => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(actif), onclick() { choisi = true; action(); dessiner(); } }, point(cat), nom);
     choixCat.replaceChildren(
-      ...actifs().map(f => puce(`Ticket ${f.libelle.trim()}`, modele === f.id, () => { modele = f.id; categorie = f.categorie; })),
-      ...cats().map(c => puce(c.nom, !modele && categorie === c.id, () => { modele = ''; categorie = c.id; })),
-      puce(type === 'D' ? C.SANS_CATEGORIE : 'Sans catégorie', !modele && !categorie, () => { modele = ''; categorie = ''; }));
+      ...actifs().map(f => puce(`Ticket ${f.libelle.trim()}`, f.categorie, modele === f.id, () => { modele = f.id; categorie = f.categorie; })),
+      ...cats().map(c => puce(c.nom, c.id, !modele && categorie === c.id, () => { modele = ''; categorie = c.id; })),
+      puce(type === 'D' ? C.SANS_CATEGORIE : 'Sans catégorie', '', !modele && !categorie, () => { modele = ''; categorie = ''; }));
   }
   dessiner();
   ouvrirFeuille(l ? 'Modifier la ligne' : 'Ajouter', [montant, erreur(), choixType,
@@ -190,7 +259,7 @@ function feuilleLigne(l) {
     if (modele) valeur.modele = modele; else delete valeur.modele;
     fermer();
     ecrire([{ doc: ['lignes', id || crypto.randomUUID()], valeur }], l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés en ${C.nomMois(m).toLowerCase()}.`);
-    if (vue === 'mois' && m !== mois) { mois = m; afficher(); }
+    if (vue === 'mois' && m !== mois) allerMois(m);
   });
   if (!l) montant.focus();
 }
@@ -199,9 +268,10 @@ function feuilleLigne(l) {
 function feuilleFixe(id, m, type) {
   const modele = id ? data.modeles[id] : null, f = modele && C.ficheFixe(modele, m), passe = m < courant, nom = C.nomMois(m).toLowerCase();
   let categorie = f?.categorie || '';
-  const montant = champMontant(f?.montant), libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: type === 'R' ? 'Ex. : Salaire' : 'Ex. : Assurance', value: f?.libelle || '' });
+  const montant = champMontant(f?.montant); montant.className = type === 'R' ? 'pos' : 'neg';
+  const libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: type === 'R' ? 'Ex. : Salaire' : 'Ex. : Assurance', value: f?.libelle || '' });
   const choixCat = h('div', { className: 'puces' }), tickets = h('input', { type: 'checkbox', checked: !!modele?.tickets });
-  const dessiner = () => choixCat.replaceChildren(...[...cats(), { id: '', nom: C.SANS_CATEGORIE }].map(c => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(categorie === c.id), onclick() { categorie = c.id; dessiner(); } }, c.nom)));
+  const dessiner = () => choixCat.replaceChildren(...[...cats(), { id: '', nom: C.SANS_CATEGORIE }].map(c => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(categorie === c.id), onclick() { categorie = c.id; dessiner(); } }, point(c.id), c.nom)));
   dessiner();
   const enregistrer = (fiche, suivants, texte) => { fermer(); ecrire([{ doc: ['modeles', id || crypto.randomUUID()], valeur: { ...C.changerFixe(modele, m, fiche, suivants), tickets: tickets.checked } }], texte); };
   const retirer = suivants => enregistrer({ ...f, actif: false }, suivants, `« ${f.libelle} » retiré${suivants ? ` à partir de ${nom}` : ` de ${nom}`}.`);
@@ -295,13 +365,13 @@ $('oubli').addEventListener('click', async () => {
   $('oubli').disabled = false;
 });
 
-document.querySelectorAll('[data-vue]').forEach(b => b.addEventListener('click', () => { if (b.dataset.vue === 'mois' && vue === 'mois') mois = courant; aller(b.dataset.vue); }));
+document.querySelectorAll('[data-vue]').forEach(b => b.addEventListener('click', () => { if (b.dataset.vue === 'mois' && vue === 'mois') return allerMois(courant, true); aller(b.dataset.vue); }));
 $('ajouter').addEventListener('click', () => feuilleLigne());
 // Au retour dans l'appli, le mois en cours a pu changer (« Prévisionnel » devient « Réel » le 1er).
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const m = C.moisDe(new Date());
-  if (m !== courant) { if (mois === courant) mois = m; courant = m; if (!$('feuille').open) afficher(); }
+  if (m !== courant) { courant = m; if (!$('feuille').open) afficher(); }
 });
 if (firebaseConfig) D.demarrer(firebaseConfig, emulateur, surSession);
 else $('attente').textContent = "L'appli n'est pas encore reliée à Firebase.";
