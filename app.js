@@ -4,6 +4,7 @@ import * as C from './calculs.js';
 import * as I from './importation.js';
 import { h, icone, point, pastille, CROIX, PLUS } from './dom.js';
 import { creerBilans } from './bilans.js';
+import { THEMES, themeDe, appliquerTheme } from './themes.js';
 
 const $ = id => document.getElementById(id);
 let data = null, base = null, vue = 'mois', texteCherche = '';
@@ -45,9 +46,8 @@ const bilans = creerBilans({
   aller: v => aller(v), voirMois(m) { mois = m; aller('mois'); }, ligneTransaction, ligneFixe,
 });
 const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); $('vue').scrollTop = 0; };
-const couleur = c => (c < 0 ? 'neg' : 'pos');
 const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'pos' : x.montant ? 'neg' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
+const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'recu' : x.montant ? 'paye' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
 
 function ligneTransaction(l, enPlus = '', ticket = false) {
   const infos = [enPlus, l.date && jour(l.date), !ticket && nomCat(l.categorie)].filter(Boolean).join(' · ');
@@ -61,7 +61,7 @@ function ligneFixe(x, m) {
 }
 function pageMois(mois) {
   const { fixes, transactions } = C.detailMois(data, mois), t = C.totauxMois(data, mois), report = C.reportDe(data, mois);
-  const partie = (titre, type, total) => h('section', {}, h('h2', {}, titre, h('span', { className: type === 'R' ? 'pos' : 'neg' }, C.euros(total))),
+  const partie = (titre, type, total) => h('section', {}, h('h2', {}, titre, h('span', { className: type === 'R' ? 'recu' : 'paye' }, C.euros(total))),
     h('ul', { className: 'liste' }, fixes.filter(f => f.type === type).map(f => ligneFixe(f, mois)),
       h('li', {}, h('button', { className: 'ligne ajout', onclick: () => feuilleFixe(null, mois, type) }, h('i', { className: 'pastille' }, icone(PLUS)), h('span', {}, type === 'R' ? 'Ajouter un revenu fixe' : 'Ajouter une dépense fixe')))));
   const part = t.revenus ? Math.min(100, Math.round(t.depenses * 100 / t.revenus)) : t.depenses ? 100 : 0;
@@ -80,6 +80,7 @@ function pageMois(mois) {
         h('p', { className: 'tuile sort' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
     bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
+      transactions.length > 0 && h('p', { className: 'soustotal' }, h('span', {}, 'Revenus ', h('b', { className: 'recu' }, C.euros(t.revenusPonctuels, t.revenusPonctuels ? '+' : ''))), h('span', {}, 'Dépenses ', h('b', { className: 'paye' }, C.euros(0 - t.depensesVariables || 0)))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
   ];
 }
@@ -153,10 +154,19 @@ function voirReglages() {
   return [h('h1', {}, 'Réglages'), fichier, h('ul', { className: 'liste' },
     bouton('Importer mon fichier Excel', suivi ? `Dernier import le ${new Date(suivi.le).toLocaleDateString('fr-FR')}` : 'Le fichier est lu sur ton téléphone', () => fichier.click()),
     suivi && bouton('Contrôle avec le Dashboard', 'Appli et fichier, mois par mois', () => feuilleControle()),
+    bouton('Couleurs', themeDe(data.reglages).nom, feuilleCouleurs),
     bouton('Catégories et budgets', 'Noms et montants par mois', bilans.feuilleCategories),
     bouton('Comptes du patrimoine', 'Livret A, PEL, crypto…', bilans.feuilleComptes),
     bouton('Exporter en Excel', 'Une copie de tous tes mois', exporter),
     bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))];
+}
+// Chacun choisit ses couleurs : le choix est rangé dans son propre compte.
+function feuilleCouleurs() {
+  const actuel = themeDe(data.reglages).id;
+  ouvrirFeuille('Couleurs', [h('p', { className: 'aide' }, 'Seulement pour ton compte, sur tous tes appareils.'),
+    ...THEMES.map(t => h('button', { type: 'button', className: 'theme', 'aria-pressed': String(t.id === actuel), onclick() { fermer(); if (t.id !== actuel) ecrire([{ doc: ['reglages', 'apparence'], valeur: { theme: t.id } }], 'Couleurs changées.'); } },
+      h('span', { className: 'echantillons', 'aria-hidden': 'true' }, t.apercu.map(c => h('i', { style: `background:${c}` }))), h('b', {}, t.nom), h('small', {}, t.aide)))],
+  [h('button', { type: 'button', className: 'principal', onclick: fermer }, 'Fermer')]);
 }
 function sortir() {
   const attend = etatBase.enAttente;
@@ -209,7 +219,7 @@ function feuilleLigne(l) {
   function changerType(t) { if (t !== type) { type = t; modele = ''; } proposerCat(); }
   const actifs = () => C.detailMois(data, moisVise()).fixes.filter(f => f.type === type && (f.avecTickets || f.id === modele));
   function dessiner() {
-    montant.className = type === 'R' ? 'pos' : 'neg';
+    montant.className = type === 'R' ? 'recu' : 'paye';
     choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', className: t === 'R' ? 'entre' : 'sort', 'aria-pressed': String(type === t), onclick: () => changerType(t) }, nom)));
     choixType.style.setProperty('--p', type === 'R' ? 1 : 0); choixType.classList.toggle('revenu', type === 'R');
     proches.replaceChildren(...C.libellesProches(data, libelle.value, type).map(n => h('button', { type: 'button', className: 'puce', onclick() { libelle.value = n; proposerCat(); } }, n)));
@@ -268,7 +278,7 @@ function glisserType(zone, bouton, lire, changer) {
 function feuilleFixe(id, m, type) {
   const modele = id ? data.modeles[id] : null, f = modele && C.ficheFixe(modele, m), passe = m < courant, nom = C.nomMois(m).toLowerCase();
   let categorie = f?.categorie || '';
-  const montant = champMontant(f?.montant); montant.className = type === 'R' ? 'pos' : 'neg';
+  const montant = champMontant(f?.montant); montant.className = type === 'R' ? 'recu' : 'paye';
   const libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: type === 'R' ? 'Ex. : Salaire' : 'Ex. : Assurance', value: f?.libelle || '' });
   const choixCat = h('div', { className: 'puces' }), tickets = h('input', { type: 'checkbox', checked: !!modele?.tickets });
   const dessiner = () => choixCat.replaceChildren(...[...cats(), { id: '', nom: C.SANS_CATEGORIE }].map(c => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(categorie === c.id), onclick() { categorie = c.id; dessiner(); } }, point(c.id), c.nom)));
@@ -336,6 +346,7 @@ function surSession(utilisateur) {
   base = D.ouvrir(utilisateur.uid, (d, etat) => {
     const premiere = !data;
     data = d; etatBase = etat;
+    appliquerTheme(themeDe(d.reglages));
     if (premiere) montrer('appli');
     $('etat').hidden = !(etat.horsLigne && !navigator.onLine);
     $('etat').textContent = etat.enAttente ? 'Hors connexion. Tes ajouts partiront au retour du réseau.' : 'Hors connexion. Tu vois la dernière copie.';
@@ -373,6 +384,7 @@ document.addEventListener('visibilitychange', () => {
   const m = C.moisDe(new Date());
   if (m !== courant) { courant = m; if (!$('feuille').open) afficher(); }
 });
+appliquerTheme();
 if (firebaseConfig) D.demarrer(firebaseConfig, emulateur, surSession);
 else $('attente').textContent = "L'appli n'est pas encore reliée à Firebase.";
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

@@ -29,9 +29,13 @@ const STYLES = {
   '': ['#3a52b4', 'M4 20h16M4 10h16l-8-6zM7 10v7M12 10v7M17 10v7'],
   revenu: ['#0b8457', 'M12 5v14M6 13l6 6 6-6'],
 };
-export const point = id => h('i', { className: 'point', style: `--c:${styleDe(id)[0]}` });
 // Une catégorie ajoutée par la personne reçoit toujours la même couleur, tirée de son nom.
 const LIBRES = ['#5b7a1f', '#8a5a2b', '#4a6fa5', '#99467a', '#2b7f78', '#6d5bb0'];
-export const styleDe = id => STYLES[id] || [LIBRES[[...id].reduce((s, c) => s + c.charCodeAt(0), 0) % LIBRES.length], 'M12 4l8 8-8 8-8-8z'];
+const styleDe = id => {
+  if (STYLES[id]) return [`var(--cat-${id || 'epargne'},${STYLES[id][0]})`, STYLES[id][1]];
+  const n = [...id].reduce((s, c) => s + c.charCodeAt(0), 0) % LIBRES.length;
+  return [`var(--libre-${n},${LIBRES[n]})`, 'M12 4l8 8-8 8-8-8z'];
+};
+export const point = id => h('i', { className: 'point', style: `--c:${styleDe(id)[0]}` });
 export const pastille = x => { const [c, d] = styleDe(x.type === 'R' ? 'revenu' : x.categorie || ''); return h('i', { className: 'pastille', style: `--c:${c}` }, icone(d)); };
 export const CROIX = 'M6 6l12 12M18 6L6 18', PLUS = 'M12 5v14M5 12h14';
