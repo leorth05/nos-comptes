@@ -1,5 +1,5 @@
 // Import du classeur « Compte Perso » : lecture, préparation sans doublon, puis contrôle avec le Dashboard.
-import { normaliser, enId, decaler, ficheFixe, totauxMois, detailMois, nomMois, CATEGORIES, SANS_CATEGORIE } from './calculs.js';
+import { patrimoine, COMPTES, normaliser, enId, decaler, ficheFixe, totauxMois, detailMois, nomMois, CATEGORIES, SANS_CATEGORIE } from './calculs.js';
 
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 const SANS = '-'; // Firestore refuse un nom de champ vide
@@ -183,14 +183,16 @@ export function comparer(data, reference) {
   });
 }
 
-/* Copie de sauvegarde : un onglet Résumé, un onglet Lignes. */
+/* Copie de sauvegarde : Résumé, Lignes, Catégories et Patrimoine. */
 export function pourExport(data, courant, reportDe) {
   const noms = Object.fromEntries((data.reglages.categories?.liste || CATEGORIES).map(c => [c.id, c.nom]));
   const mois = new Set(Object.values(data.lignes).map(l => l.mois));
   for (const m of Object.values(data.modeles)) for (const k of [...Object.keys(m.mois || {}), ...Object.keys(m.versions || {})]) mois.add(k);
-  if (!mois.size) return null;
+  const soldes = Object.keys(data.soldes).sort(), comptes = data.reglages.patrimoine?.comptes || COMPTES;
+  if (!mois.size && !soldes.length) return null;
+  if (!mois.size) mois.add(courant);
   const fin = [...mois, courant].sort().at(-1), fiscale = decaler(fin, (18 - Number(fin.slice(5))) % 12);
-  const resume = [['Mois', 'Statut', 'Revenus', 'Dépenses', 'Bilan net', "Report du mois d'avant", 'Bilan + report']], lignes = [['Mois', 'Date', 'Partie', 'Libellé', 'Type', 'Montant', 'Catégorie']], ids = Object.keys(noms), cats = [['Mois', ...ids.map(i => noms[i]), 'Épargne / sans catégorie']];
+  const resume = [['Mois', 'Statut', 'Revenus', 'Dépenses', 'Bilan net', "Report du mois d'avant", 'Bilan + report']], lignes = [['Mois', 'Date', 'Partie', 'Libellé', 'Type', 'Montant', 'Catégorie']], ids = Object.keys(noms), cats = [['Mois', ...ids.map(i => noms[i]), 'Épargne / sans catégorie'], ['Budget par mois', ...(data.reglages.categories?.liste || CATEGORIES).map(c => c.budget == null ? '' : { c: c.budget })]];
   for (let m = [...mois].sort()[0]; m <= fiscale; m = decaler(m, 1)) {
     const t = totauxMois(data, m), r = reportDe(data, m), d = detailMois(data, m);
     resume.push([nomMois(m), m > courant ? 'Prévisionnel' : 'Réel', { c: t.revenus }, { c: t.depenses }, { c: t.bilan }, r == null ? '' : { c: r }, { c: t.bilan + (r || 0) }]);
@@ -199,5 +201,6 @@ export function pourExport(data, courant, reportDe) {
     for (const f of d.fixes) { if (!f.tickets.length || f.reel) ligne('Fixe', f, f.prevu); f.tickets.forEach(k => ligne(`Ticket ${f.libelle}`, k)); }
     d.transactions.forEach(x => ligne('Transaction', x));
   }
-  return [{ nom: 'Résumé', lignes: resume }, { nom: 'Lignes', lignes }, { nom: 'Catégories', lignes: cats }];
+  return [{ nom: 'Résumé', lignes: resume }, { nom: 'Lignes', lignes }, { nom: 'Catégories', lignes: cats },
+    ...(soldes.length ? [{ nom: 'Patrimoine', lignes: [['Mois', ...comptes.map(c => c.nom), 'Total'], ...patrimoine(data).map(p => [nomMois(p.mois), ...comptes.map(c => p.soldes[c.id] == null ? '' : { c: p.soldes[c.id] }), { c: p.total }])] }] : [])];
 }

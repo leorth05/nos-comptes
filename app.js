@@ -2,43 +2,10 @@ import { firebaseConfig, emulateur } from './config.js';
 import * as D from './donnees.js';
 import * as C from './calculs.js';
 import * as I from './importation.js';
+import { h, icone, point, pastille, CROIX, PLUS } from './dom.js';
+import { creerBilans } from './bilans.js';
 
 const $ = id => document.getElementById(id);
-// Le texte est toujours posé comme du texte, jamais comme du HTML.
-function h(tag, props = {}, ...enfants) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k in e && !k.includes('-') && k !== 'list') e[k] = v;
-    else e.setAttribute(k, v);
-  }
-  e.append(...enfants.flat(2).filter(x => x != null && x !== false && x !== ''));
-  return e;
-}
-const icone = d => { const t = document.createElement('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`; return t.content.firstChild; };
-// Une couleur et un dessin par catégorie. Le vert et le rouge purs restent réservés aux revenus et aux dépenses.
-const STYLES = {
-  'compte-commun': ['#7a5af0', 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M16 11a3 3 0 1 0 0-6M3 19c0-3 2-5 5-5s5 2 5 5M16 14c3 0 5 2 5 5'],
-  voiture: ['#2f6fe4', 'M4 16v-4l2-5h12l2 5v4zM4 12h16M7 16v2M17 16v2'],
-  courses: ['#c26a00', 'M3 5h2l2 10h10l2-7H6M9 19v.01M16 19v.01'],
-  'sorties-resto': ['#d9482b', 'M5 4v4a2 2 0 0 0 4 0V4M7 4v16M16 20V4c-2 2-3 6 0 9'],
-  cadeaux: ['#d13c8b', 'M5 11v9h14v-9M3 8h18v3H3zM12 8v12M12 8c-4 0-5-4-2-4 1 0 2 2 2 4 0-2 1-4 2-4 3 0 2 4-2 4'],
-  shopping: ['#a63fc4', 'M5 8h14l1 12H4zM9 8a3 3 0 0 1 6 0'],
-  'sante-beaute': ['#c93a5e', 'M12 20C5 15 3 12 3 9a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 3-2 6-9 11z'],
-  transport: ['#0c829c', 'M5 4h14v13H5zM5 11h14M8 17v3M16 17v3M8 14v.01M16 14v.01'],
-  'abonnements-banque': ['#596579', 'M3 6h18v12H3zM3 10h18M6 15h4'],
-  'sport-loisirs': ['#a07400', 'M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10'],
-  voyages: ['#1583b5', 'M3 12l18-8-6 17-4-7z'],
-  autres: ['#7b6f66', 'M6 12v.01M12 12v.01M18 12v.01'],
-  '': ['#3a52b4', 'M4 20h16M4 10h16l-8-6zM7 10v7M12 10v7M17 10v7'],
-  revenu: ['#0b8457', 'M12 5v14M6 13l6 6 6-6'],
-};
-const point = id => h('i', { className: 'point', style: `--c:${styleDe(id)[0]}` });
-const styleDe = id => STYLES[id] || ['#7b6f66', STYLES.autres[1]];
-const pastille = x => { const [c, d] = styleDe(x.type === 'R' ? 'revenu' : x.categorie || ''); return h('i', { className: 'pastille', style: `--c:${c}` }, icone(d)); };
-const CROIX = 'M6 6l12 12M18 6L6 18', PLUS = 'M12 5v14M5 12h14';
-
 let data = null, base = null, vue = 'mois', texteCherche = '';
 let courant = C.moisDe(new Date()), mois = courant;
 const cats = () => data.reglages.categories?.liste || C.CATEGORIES;
@@ -68,9 +35,15 @@ function afficher() {
   if (vue === 'recherche' && $('cherche')) return resultats();
   $('vue').className = vue;
   if (vue === 'mois') return afficherRuban();
+  if (vue === 'bilans') return bilans.afficher($('vue'));
   $('vue').replaceChildren(...{ recherche: voirRecherche, reglages: voirReglages }[vue]());
   if (vue === 'recherche') resultats();
 }
+const bilans = creerBilans({
+  get data() { return data; }, get courant() { return courant; }, get mois() { return mois; }, set mois(m) { mois = m; },
+  cats, prevu, ecrire, ouvrirFeuille, fermer: () => fermer(), refuser: (...x) => refuser(...x), erreur: () => erreur(), moisPossible: m => moisAu(rang(m)) === m,
+  aller: v => aller(v), voirMois(m) { mois = m; aller('mois'); }, ligneTransaction, ligneFixe,
+});
 const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); $('vue').scrollTop = 0; };
 const couleur = c => (c < 0 ? 'neg' : 'pos');
 const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
@@ -105,7 +78,7 @@ function pageMois(mois) {
       h('div', { className: 'tuiles' },
         h('p', { className: 'tuile entre' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
         h('p', { className: 'tuile sort' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
-    partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
+    bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
   ];
@@ -180,6 +153,8 @@ function voirReglages() {
   return [h('h1', {}, 'Réglages'), fichier, h('ul', { className: 'liste' },
     bouton('Importer mon fichier Excel', suivi ? `Dernier import le ${new Date(suivi.le).toLocaleDateString('fr-FR')}` : 'Le fichier est lu sur ton téléphone', () => fichier.click()),
     suivi && bouton('Contrôle avec le Dashboard', 'Appli et fichier, mois par mois', () => feuilleControle()),
+    bouton('Catégories et budgets', 'Noms et montants par mois', bilans.feuilleCategories),
+    bouton('Comptes du patrimoine', 'Livret A, PEL, crypto…', bilans.feuilleComptes),
     bouton('Exporter en Excel', 'Une copie de tous tes mois', exporter),
     bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))];
 }
@@ -260,7 +235,8 @@ function feuilleLigne(l) {
     const valeur = { ...avant, mois: m, type, libelle: nom, montant: c, categorie, date: date.value, ordre: l?.ordre ?? Date.now() };
     if (modele) valeur.modele = modele; else delete valeur.modele;
     fermer();
-    ecrire([{ doc: ['lignes', id || crypto.randomUUID()], valeur }], l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés en ${C.nomMois(m).toLowerCase()}.`);
+    const ops = [{ doc: ['lignes', id || crypto.randomUUID()], valeur }], depasse = type === 'D' && C.budgetsMois(I.appliquer(data, ops), m, cats()).find(b => b.id === categorie && b.depasse);
+    ecrire(ops, (l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés en ${C.nomMois(m).toLowerCase()}.`) + (depasse ? ` Budget ${depasse.nom} dépassé de ${C.euros(-depasse.reste)}.` : ''));
     if (vue === 'mois' && m !== mois) allerMois(m);
   });
   glisserType($('feuille').querySelector('.corps'), choixType, () => type, changerType);

@@ -101,3 +101,27 @@ test('export : relu à l’identique', () => {
   assert.equal(total, Object.keys(x['Résumé']).filter(k => /^D\d+$/.test(k) && k !== 'D1').reduce((s, k) => s + Math.round(x['Résumé'][k].v * 100), 0));
   assert.ok(Object.values(x.Lignes).some(c => c.v === 'A&B <"é">'));
 });
+
+test('année de juillet à juin : réel et prévu séparés, report jamais compté', () => {
+  assert.equal(C.debutAnnee('2027-06'), '2026-07'); assert.equal(C.debutAnnee('2026-07'), '2026-07');
+  const d = { lignes: { a: { mois: '2026-12', type: 'R', libelle: 'Vente', montant: 501, categorie: '' }, b: { mois: '2027-01', type: 'D', libelle: 'X', montant: 200, categorie: 'courses' } }, modeles: { s: { mois: {}, versions: { '2026-12': { libelle: 'Salaire', type: 'R', montant: 1000 } } } }, reglages: {}, soldes: {} };
+  const b = C.bilanAnnee(d, '2026-07', '2026-12');
+  assert.equal(b.revenus, 7501); assert.equal(b.depenses, 200); assert.equal(b.bilan, 7301); assert.equal(b.reel.bilan, 1501); assert.equal(b.prevu.bilan, 5800);
+  assert.equal(C.reportDe(d, '2027-02'), 1501 + 800);
+  assert.deepEqual(b.sources, [{ nom: 'Salaire', montant: 7000 }, { nom: 'Revenus ponctuels', montant: 501 }]);
+  assert.equal(b.mois[0].vide, true); assert.equal(b.mois[5].vide, false); assert.deepEqual(b.categories, { courses: 200 });
+});
+test('budgets : dépassé au-delà, pas à égalité ; sans budget jamais', () => {
+  const l = m => ({ mois: '2026-12', type: 'D', libelle: 'X', ...m }), d = { lignes: { a: l({ montant: 6000, categorie: 'courses' }), b: l({ montant: 4001, categorie: 'cadeaux' }), c: l({ montant: 9999, categorie: '' }), e: l({ montant: 1, categorie: 'zero' }) }, modeles: {}, reglages: {}, soldes: {} };
+  const r = Object.fromEntries(C.budgetsMois(d, '2026-12', [{ id: 'courses', nom: 'Courses', budget: 6000 }, { id: 'cadeaux', nom: 'Cadeaux', budget: 4000 }, { id: 'zero', nom: 'Zéro', budget: 0 }]).map(b => [b.id, b]));
+  assert.equal(r.courses.depasse, false); assert.equal(r.cadeaux.depasse, true); assert.equal(r.cadeaux.reste, -1); assert.equal(r.zero.depasse, true); assert.equal(r[''].depasse, false);
+});
+test('patrimoine : un mois ou un compte vide ne vaut jamais 0 €', () => {
+  const p = C.patrimoine({ soldes: { '2026-07': { a: 1000, b: 500 }, '2026-09': { a: 900, b: 700 }, '2026-10': { a: 950 }, '2026-11': {} } });
+  assert.deepEqual(p.map(x => [x.mois, x.total, x.evolution]), [['2026-07', 1500, null], ['2026-09', 1600, 100], ['2026-10', 950, null]]);
+});
+test('nouvelle catégorie : identifiant unique', () => { assert.equal(C.nouvelId('Courses', ['courses']), 'courses-2'); assert.equal(C.nouvelId('Revenu', []), 'revenu-2'); });
+test('export : patrimoine avec cases vides', () => {
+  const o = I.pourExport({ lignes: {}, modeles: {}, reglages: {}, soldes: { '2026-07': { 'livret-a': 1050 } } }, '2026-12', C.reportDe), p = o.find(x => x.nom === 'Patrimoine').lignes;
+  assert.equal(p[1][1], ''); assert.deepEqual(p[1][2], { c: 1050 }); assert.deepEqual(p[1].at(-1), { c: 1050 });
+});

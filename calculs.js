@@ -7,6 +7,8 @@ export const enId = s => normaliser(s).replace(/œ/g, 'oe').replace(/[^a-z0-9]+/
 export const CATEGORIES = ['Compte commun', 'Voiture', 'Courses', 'Sorties & resto', 'Cadeaux', 'Shopping', 'Santé & beauté', 'Transport', 'Abonnements & banque', 'Sport & loisirs', 'Voyages', 'Autres']
   .map(nom => ({ id: enId(nom), nom, budget: null }));
 
+export const COMPTES = ['Compte courant', 'Livret A', 'Livret Jeune', 'PEL', 'Crypto', 'Autres'].map(nom => ({ id: enId(nom), nom }));
+
 /* ---------- Montants ---------- */
 export function euros(c, signe = '') {
   const a = Math.abs(c), entier = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+$)/g, '\u202f');
@@ -88,6 +90,46 @@ export function reportDe(data, mois) {
   let report = 0;
   for (let m = decaler(DEBUT_REPORT, -1); m < mois; m = decaler(m, 1)) report += totauxMois(data, m).bilan;
   return report;
+}
+
+/* ---------- Année (de juillet à juin), budgets, patrimoine ---------- */
+export const debutAnnee = m => `${Number(m.slice(0, 4)) - (m.slice(5) < '07' ? 1 : 0)}-07`;
+export function bilanAnnee(data, debut, courant) {
+  const mois = Array.from({ length: 12 }, (_, i) => decaler(debut, i)).map(m => {
+    const { fixes, transactions } = detailMois(data, m);
+    return { mois: m, prevu: estPrevu(m, courant), vide: !transactions.length && fixes.every(f => f.vide), ...totauxMois(data, m), fixes };
+  });
+  const somme = l => ({ revenus: l.reduce((s, m) => s + m.revenus, 0), depenses: l.reduce((s, m) => s + m.depenses, 0), bilan: l.reduce((s, m) => s + m.bilan, 0) });
+  const sources = new Map(), categories = {};
+  for (const m of mois) {
+    for (const f of m.fixes) if (f.type === 'R') { const k = normaliser(f.libelle), v = sources.get(k) || { nom: f.libelle.trim(), montant: 0 }; v.montant += f.montant; sources.set(k, v); }
+    for (const [c, v] of Object.entries(m.categories)) categories[c] = (categories[c] || 0) + v;
+  }
+  const ponctuels = mois.reduce((s, m) => s + m.revenusPonctuels, 0);
+  return { mois, ...somme(mois), reel: somme(mois.filter(m => !m.prevu)), prevu: somme(mois.filter(m => m.prevu)), categories,
+    sources: [...[...sources.values()].filter(s => s.montant).sort((a, b) => b.montant - a.montant), ...(ponctuels ? [{ nom: 'Revenus ponctuels', montant: ponctuels }] : [])] };
+}
+// Une catégorie sans budget (null) n'est jamais « dépassée ». Un budget de 0 € l'est dès la première dépense.
+export function budgetsMois(data, mois, categories) {
+  const t = totauxMois(data, mois).categories, connues = new Set(categories.map(c => c.id));
+  const ligne = (id, nom, budget) => { const depense = t[id] || 0; return { id, nom, budget, depense, reste: budget == null ? null : budget - depense, depasse: budget != null && depense > budget }; };
+  return [...categories.map(c => ligne(c.id, c.nom, c.budget ?? null)), ...Object.keys(t).filter(id => id && !connues.has(id)).map(id => ligne(id, id, null)), ligne('', SANS_CATEGORIE, null)];
+}
+// Un compte absent reste vide : il n'est jamais compté comme 0 €. L'évolution n'existe qu'entre deux mois ayant les mêmes comptes.
+export function patrimoine(data) {
+  const mois = Object.keys(data.soldes).filter(m => Object.keys(data.soldes[m]).length).sort();
+  return mois.map((m, i) => {
+    const s = data.soldes[m], avant = data.soldes[mois[i - 1]], ids = Object.keys(s).sort(), total = ids.reduce((t, k) => t + s[k], 0);
+    const comparable = !!avant && ids.join() === Object.keys(avant).sort().join();
+    return { mois: m, soldes: s, total, avant: mois[i - 1] || null, comparable, evolution: comparable ? total - Object.values(avant).reduce((t, v) => t + v, 0) : null };
+  });
+}
+export const categorieUtilisee = (data, id) => Object.values(data.lignes).some(l => l.categorie === id)
+  || Object.values(data.modeles).some(m => [...Object.values(m.mois || {}), ...Object.values(m.versions || {})].some(f => f.categorie === id));
+export function nouvelId(nom, pris) {
+  const base = enId(nom); let id = base;
+  for (let n = 2; pris.includes(id) || id === 'revenu'; n++) id = `${base}-${n}`;
+  return id;
 }
 
 /* ---------- Saisie rapide : proposer d'après les anciennes lignes ---------- */
