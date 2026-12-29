@@ -27,6 +27,10 @@ const STYLES = {
   voyages: ['#1583b5', 'M3 12l18-8-6 17-4-7z'],
   autres: ['#7b6f66', 'M6 12v.01M12 12v.01M18 12v.01'],
   '': ['#3a52b4', 'M4 20h16M4 10h16l-8-6zM7 10v7M12 10v7M17 10v7'],
+  loyer: ['#3a52b4', 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6'],
+  'energie-internet': ['#b46a00', 'M13 3L5 14h6l-1 7 8-11h-6z'],
+  maison: ['#0c829c', 'M5 12h14v5H5zM7 12V8a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v4M7 17v2M17 17v2'],
+  chat: ['#99467a', 'M5 20V6l4 3h6l4-3v14zM9 14v.01M15 14v.01M12 17v.01'],
   revenu: ['#0b8457', 'M12 5v14M6 13l6 6 6-6'],
 };
 // Une catégorie ajoutée par la personne reçoit toujours la même couleur, tirée de son nom.

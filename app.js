@@ -4,22 +4,43 @@ import * as C from './calculs.js';
 import * as I from './importation.js';
 import { h, icone, point, pastille, CROIX, PLUS } from './dom.js';
 import { creerBilans } from './bilans.js';
-import { THEMES, themeDe, appliquerTheme } from './themes.js';
+import { THEMES, themeDe, appliquerTheme, estSombre, choisirMode } from './themes.js';
 
 const $ = id => document.getElementById(id);
-let data = null, base = null, vue = 'mois', texteCherche = '';
+// Deux espaces : « perso » (les comptes de la personne connectée) et « commun ». data = celui qu'on regarde.
+const tout = { perso: null, commun: null };
+let espace = 'perso', data = null, uid = null, vue = 'mois', texteCherche = '';
 let courant = C.moisDe(new Date()), mois = courant;
-const cats = () => data.reglages.categories?.liste || C.CATEGORIES;
+const cats = (esp = espace) => tout[esp].reglages.categories?.liste || (esp === 'commun' ? C.CATEGORIES_COMMUN : C.CATEGORIES);
+const passer = esp => { espace = esp; data = tout[esp]; };
+const moi = () => C.membreDe(tout.commun, uid), prenom = u => C.membreDe(tout.commun, u)?.prenom || '';
 const nomCat = id => cats().find(c => c.id === id)?.nom || '';
 const prevu = m => C.estPrevu(m, courant);
 
 /* ---------- Écriture, message et annulation ---------- */
 function ecrire(ops, texte) {
-  const retour = ops.map(({ doc: [p, id] }) => ({ doc: [p, id], valeur: data[p][id] ?? null }));
-  const envoi = base.ecrire(ops);
+  ops = completer(ops);
+  const retour = ops.map(({ esp, doc: [p, id] }) => ({ esp, doc: [p, id], valeur: tout[esp][p][id] ?? null }));
+  const envoi = D.ecrire(uid, ops);
   envoi.catch(e => { console.error(e.code || e.message); annoncer("Ce changement n'a pas pu être enregistré."); });
-  if (texte) annoncer(texte, () => base.ecrire(retour).then(() => {}, () => annoncer("L'annulation n'a pas pu être enregistrée.")));
+  if (texte) annoncer(texte, () => D.ecrire(uid, retour).then(() => {}, () => annoncer("L'annulation n'a pas pu être enregistrée.")));
   return envoi;
+}
+// Un virement vers le commun est saisi une fois : son versement part dans le même envoi.
+function completer(ops) {
+  ops = ops.map(o => ({ esp: espace, ...o }));
+  if (!tout.commun) return ops;
+  const de = esp => I.appliquer(tout[esp], ops.filter(o => o.esp === esp));
+  return [...ops, ...C.miroir(de('perso'), de('commun'), uid)];
+}
+// Rattrape un versement manquant, par exemple après une saisie faite avec le commun pas encore chargé.
+let rattrapage = false;
+function rattraper() {
+  if (rattrapage || !tout.perso || !tout.commun || Object.values(etats).some(e => e.horsLigne || e.enAttente)) return;
+  const ops = C.miroir(tout.perso, tout.commun, uid);
+  if (!ops.length) return;
+  rattrapage = true;
+  D.ecrire(uid, ops).then(() => { rattrapage = false; }, e => console.error(e.code || e.message));
 }
 let minuterie;
 function annoncer(texte, annuler) {
@@ -31,8 +52,11 @@ function annoncer(texte, annuler) {
 
 /* ---------- Affichage ---------- */
 function afficher() {
-  if (!data) return;
-  document.querySelectorAll('[data-vue]').forEach(b => b.dataset.vue === vue ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (!tout.perso) return;
+  data = tout[espace];
+  dessinerHaut();
+  document.querySelectorAll('[data-vue]').forEach(b => (vue === 'mois' ? b.dataset.espace === espace : b.dataset.vue === (vue === 'recherche' ? 'reglages' : vue)) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (vue !== 'reglages' && espace === 'commun' && !(data && moi())) { $('vue').className = 'reglages'; if (!$('prenom')) $('vue').replaceChildren(...voirAccueil()); return; }
   if (vue === 'recherche' && $('cherche')) return resultats();
   $('vue').className = vue;
   if (vue === 'mois') return afficherRuban();
@@ -40,7 +64,19 @@ function afficher() {
   $('vue').replaceChildren(...{ recherche: voirRecherche, reglages: voirReglages }[vue]());
   if (vue === 'recherche') resultats();
 }
+// En haut : ce qu'on regarde, et le bouton jour ou nuit.
+const SOLEIL = 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19', LUNE = 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z';
+const deux = (choix, actuel, action, nom) => h('div', { className: 'choix deux', role: 'group', 'aria-label': nom }, choix.map(([v, t]) => h('button', { type: 'button', 'aria-pressed': String(v === actuel), onclick: () => action(v) }, t)));
+const ESPACES = [['perso', 'Perso'], ['commun', 'Commun']];
+function dessinerHaut() {
+  const garde = $('haut').contains(document.activeElement) && document.activeElement.textContent, sombre = estSombre();
+  $('haut').replaceChildren(
+    vue === 'bilans' || vue === 'recherche' ? deux(ESPACES, espace, e => { if (e === espace) return; passer(e); $('vue').replaceChildren(); afficher(); }, 'Comptes affichés') : h('p', {}, vue === 'reglages' ? 'Nos comptes' : espace === 'commun' ? 'Compte commun' : 'Mes comptes'),
+    h('button', { className: 'jour', 'aria-label': sombre ? 'Passer en mode jour' : 'Passer en mode nuit', onclick() { choisirMode(sombre ? 'clair' : 'sombre'); dessinerHaut(); $('haut').lastChild.focus(); } }, icone(sombre ? SOLEIL : LUNE)));
+  if (garde) [...$('haut').querySelectorAll('button')].find(b => b.textContent === garde)?.focus();
+}
 const bilans = creerBilans({
+  get commun() { return espace === 'commun'; },
   get data() { return data; }, get courant() { return courant; }, get mois() { return mois; }, set mois(m) { mois = m; },
   cats, prevu, ecrire, ouvrirFeuille, fermer: () => fermer(), refuser: (...x) => refuser(...x), erreur: () => erreur(), moisPossible: m => moisAu(rang(m)) === m,
   aller: v => aller(v), voirMois(m) { mois = m; aller('mois'); }, ligneTransaction, ligneFixe,
@@ -50,11 +86,11 @@ const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'num
 const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'recu' : x.montant ? 'paye' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
 
 function ligneTransaction(l, enPlus = '', ticket = false) {
-  const infos = [enPlus, l.date && jour(l.date), !ticket && nomCat(l.categorie)].filter(Boolean).join(' · ');
+  const infos = [enPlus, l.date && jour(l.date), !ticket && nomCat(l.categorie), l.remb && 'remboursé par le commun', espace === 'commun' && prenom(l.par)].filter(Boolean).join(' · ');
   return h('li', {}, h('button', { className: `ligne${ticket ? ' ticket' : ''}`, 'data-id': l.id, onclick: () => feuilleLigne(l) }, !ticket && pastille(l), h('span', {}, l.libelle, infos && h('small', {}, infos)), montantDe(l)));
 }
 function ligneFixe(x, m) {
-  const n = x.tickets.length, infos = [nomCat(x.categorie),
+  const n = x.tickets.length, infos = [nomCat(x.categorie), espace === 'commun' && prenom(data.modeles[x.id]?.par),
     n ? `${n} ticket${n > 1 ? 's' : ''}${x.reel ? `, en plus de ${C.euros(x.prevu || 0)}` : x.prevu != null ? `, prévu ${C.euros(x.prevu)}` : ''}` : x.avecTickets && !x.reel && x.prevu != null && 'montant prévu'].filter(Boolean).join(' · ');
   return [h('li', {}, h('button', { className: 'ligne', 'data-id': x.id, onclick: () => feuilleFixe(x.id, m, x.type) }, pastille(x), h('span', {}, x.libelle, infos && h('small', {}, infos)), x.vide ? h('span', { className: 'montant' }, 'vide') : montantDe(x))),
     ...x.tickets.map(t => ligneTransaction(t, '', true))];
@@ -78,11 +114,53 @@ function pageMois(mois) {
       h('div', { className: 'tuiles' },
         h('p', { className: 'tuile entre' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
         h('p', { className: 'tuile sort' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
-    bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
+    espace === 'commun' && cartesCommun(mois), bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
       transactions.length > 0 && h('p', { className: 'soustotal' }, h('span', {}, 'Revenus ', h('b', { className: 'recu' }, C.euros(t.revenusPonctuels, t.revenusPonctuels ? '+' : ''))), h('span', {}, 'Dépenses ', h('b', { className: 'paye' }, C.euros(0 - t.depensesVariables || 0)))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
   ];
+}
+/* ---------- Compte commun ---------- */
+const carte = (titre, texte, bouton, action) => h('div', { className: 'carte info' }, h('p', {}, h('b', {}, titre)), h('p', {}, texte), bouton && h('button', { className: 'principal', onclick: action }, bouton));
+function cartesCommun(m) {
+  const vide = [...Object.values(data.lignes), ...Object.values(data.modeles)].every(x => x.lien), classer = C.aClasser(data), v = C.versements(data, m);
+  return h('div', {},
+    vide && carte('Rien ici pour le moment', 'Importe le fichier Excel de votre compte commun, ou ajoute vos lignes avec le bouton +.', 'Importer le fichier', choisirFichier),
+    C.aRelier(data, uid).length > 0 && carte('Quel versement est le tien ?', `À partir de ${C.nomMois(C.DEBUT_REPORT).toLowerCase()}, tu le saisiras une seule fois, dans tes comptes.`, 'Choisir mon versement', feuilleRelier),
+    classer.length > 0 && carte(`${classer.length} libellé${classer.length > 1 ? 's' : ''} à classer`, "Le fichier commun n'avait pas de catégories. J'en propose une pour chacun, à vérifier.", 'Vérifier les catégories', feuilleClasser),
+    v.length > 0 && h('section', {}, h('h2', {}, 'Versements'), h('ul', { className: 'liste simple' }, v.map(x => h('li', { className: 'sommes' }, h('span', {}, x.prenom), h('b', { className: x.montant ? 'recu' : '' }, C.euros(x.montant)))))));
+}
+// Commun pas encore ouvert côté serveur, pas chargé, ou première visite : on demande juste un prénom.
+function voirAccueil() {
+  const titre = h('h1', {}, 'Compte commun');
+  if (communRefuse) return [titre, carte("Il n'est pas encore ouvert", "Il manque une autorisation dans Firebase. Tes comptes perso marchent normalement.", 'Réessayer', () => location.reload())];
+  if (!data || etats.commun?.horsLigne) return [titre, h('p', { className: 'aide' }, navigator.onLine ? 'Chargement…' : 'Il faut du réseau pour la première ouverture.')];
+  const champ = h('input', { id: 'prenom', autocomplete: 'given-name', maxLength: 30 });
+  return [titre, h('p', { className: 'aide' }, 'Vous le voyez et le modifiez tous les deux. De tes comptes perso, seuls tes versements y apparaissent.'),
+    h('form', { onsubmit(e) { e.preventDefault(); const p = champ.value.trim(); if (!p) return champ.focus(); champ.id = ''; ecrire(C.relier(tout.perso, tout.commun, uid, p)); } },
+      h('label', { htmlFor: 'prenom' }, 'Ton prénom, pour savoir qui ajoute quoi'), champ, h('button', { className: 'principal' }, 'Continuer'))];
+}
+function feuilleRelier() {
+  const l = C.aRelier(tout.commun, uid), p = C.virementPerso(tout.perso), debut = C.nomMois(C.DEBUT_REPORT).toLowerCase();
+  const choisir = (ancien, aucun) => { fermer(); ecrire(C.relier(tout.perso, tout.commun, uid, moi().prenom, ancien, aucun), ancien ? 'Versement relié à tes comptes.' : 'Noté.'); };
+  ouvrirFeuille('Mon versement', [
+    h('p', {}, `Touche la ligne qui est ton virement. À partir de ${debut}, elle suivra toute seule la dépense « Compte commun » de tes comptes. Les mois d'avant ne changent pas.`),
+    h('p', { className: 'aide' }, p ? `Dans tes comptes : ${p.libelle.trim()}, ${C.euros(p.montant || 0)}. C'est ce montant qui comptera.` : 'Cette dépense sera créée dans tes comptes, avec le même montant.'),
+    h('ul', { className: 'liste simple' }, l.map(f => h('li', {}, h('button', { type: 'button', className: 'ligne', onclick: () => choisir(f.id) }, h('span', {}, f.libelle.trim()), h('span', { className: 'montant' }, C.euros(f.montant))))))],
+  [h('button', { type: 'button', className: 'second', onclick: () => choisir('', true) }, "Aucune n'est à moi")]);
+}
+function feuilleClasser() {
+  const l = C.aClasser(tout.commun).map(g => ({ g, champ: h('select', { 'aria-label': `Catégorie de ${g.nom}` }, cats('commun').map(c => h('option', { value: c.id, selected: c.id === g.propose }, c.nom))) }));
+  ouvrirFeuille('Catégories proposées', [h('p', { className: 'aide' }, 'Change celles qui ne vont pas, puis valide. Aucun montant ne change.'),
+    l.map(({ g, champ }) => h('div', { className: 'classe' }, h('span', {}, g.nom, h('small', {}, g.modeles.length ? 'ligne fixe' : `${g.lignes.length > 1 ? `${g.lignes.length} lignes, ` : ''}${C.euros(g.montant)}`)), champ))],
+  [h('button', { className: 'principal' }, 'Valider')], () => { fermer(); ecrire(C.classement(tout.commun, l.map(({ g, champ }) => ({ groupe: g, categorie: champ.value }))), 'Catégories enregistrées.'); });
+}
+// Un versement se modifie dans les comptes de la personne qui l'a fait.
+function ouvrirVersement(x, partie, m) {
+  const id = x.lien === uid && C.sourceDe(tout.perso, partie, x.id, uid);
+  if (!id) return annoncer(x.lien === uid ? 'Ce versement est en cours de mise à jour.' : `Versement de ${prenom(x.lien)}, à modifier depuis son compte.`);
+  passer('perso'); mois = m; aller('mois');
+  partie === 'modeles' ? feuilleFixe(id, m, 'D') : feuilleLigne({ id, ...tout.perso.lignes[id] });
 }
 /* Le ruban des mois : on glisse du doigt, l'iPhone gère l'élan et l'arrêt. 3 ans en arrière, 2 ans en avant.
    Seuls les mois proches sont remplis. */
@@ -102,7 +180,7 @@ function remplir(tout) {
   const i = rang(mois);
   pages.forEach((p, k) => {
     p.inert = k !== i;
-    if (Math.abs(k - i) <= 2) { if (tout || !p.firstChild) p.replaceChildren(...pageMois(moisAu(k))); }
+    if (Math.abs(k - i) <= 2) { if (tout || !p.firstChild) p.replaceChildren(...pageMois(moisAu(k)).filter(Boolean)); }
     else if (p.firstChild) p.replaceChildren();
   });
 }
@@ -134,7 +212,7 @@ new ResizeObserver(() => { if (ruban.clientWidth && ruban.clientWidth !== largeu
 
 /* ---------- Recherche ---------- */
 function voirRecherche() {
-  return [h('h1', {}, 'Chercher'),
+  return [h('button', { className: 'lien', onclick: () => aller('reglages') }, 'Retour aux réglages'), h('h1', {}, 'Chercher'),
     h('input', { id: 'cherche', type: 'search', placeholder: 'Libellé, catégorie ou montant', 'aria-label': 'Chercher une ligne', autocomplete: 'off', value: texteCherche, oninput() { texteCherche = this.value; resultats(); } }),
     h('div', { id: 'trouve' })];
 }
@@ -147,37 +225,43 @@ function resultats() {
 }
 
 /* ---------- Réglages ---------- */
+const champFichier = h('input', { id: 'fichier', type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true, onchange() { if (this.files[0]) lireFichier(this.files[0]); this.value = ''; } });
+document.body.append(champFichier);
+const choisirFichier = () => champFichier.click();
 function voirReglages() {
-  const suivi = data.reglages.import;
   const bouton = (nom, aide, action) => h('li', {}, h('button', { className: 'ligne', onclick: action }, h('span', {}, nom, h('small', {}, aide)), icone('M9 5l7 7-7 7')));
-  const fichier = h('input', { id: 'fichier', type: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', hidden: true, onchange() { if (this.files[0]) lireFichier(this.files[0]); this.value = ''; } });
-  return [h('h1', {}, 'Réglages'), fichier, h('ul', { className: 'liste' },
-    bouton('Importer mon fichier Excel', suivi ? `Dernier import le ${new Date(suivi.le).toLocaleDateString('fr-FR')}` : 'Le fichier est lu sur ton téléphone', () => fichier.click()),
-    suivi && bouton('Contrôle avec le Dashboard', 'Appli et fichier, mois par mois', () => feuilleControle()),
-    bouton('Couleurs', themeDe(data.reglages).nom, feuilleCouleurs),
-    bouton('Catégories et budgets', 'Noms et montants par mois', bilans.feuilleCategories),
-    bouton('Comptes du patrimoine', 'Livret A, PEL, crypto…', bilans.feuilleComptes),
-    bouton('Exporter en Excel', 'Une copie de tous tes mois', exporter),
-    bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))];
+  const partie = (titre, ...l) => h('section', {}, h('h2', {}, titre), h('ul', { className: 'liste simple' }, l));
+  const dans = (esp, action) => () => { passer(esp); action(); };
+  const commun = tout.commun && moi(), import_ = esp => tout[esp].reglages.import;
+  const reglagesDe = esp => [
+    import_(esp) && bouton('Contrôle avec le Dashboard', `Fichier importé le ${new Date(import_(esp).le).toLocaleDateString('fr-FR')}`, dans(esp, feuilleControle)),
+    bouton('Catégories et budgets', 'Noms et montants par mois', dans(esp, bilans.feuilleCategories)),
+    esp === 'perso' ? bouton('Comptes du patrimoine', 'Livret A, PEL, crypto…', dans(esp, bilans.feuilleComptes)) : bouton('Comptes communs', 'Pour noter le solde chaque mois', dans(esp, bilans.feuilleComptes)),
+    bouton('Exporter en Excel', 'Une copie de tous les mois', dans(esp, exporter))];
+  return [h('h1', {}, 'Réglages'),
+    h('ul', { className: 'liste simple' }, bouton('Chercher une ligne', 'Libellé, catégorie ou montant', () => aller('recherche')), bouton('Importer un fichier Excel', 'Perso ou commun, reconnu tout seul', choisirFichier)),
+    partie('Mes comptes', ...reglagesDe('perso')), commun && partie('Compte commun', ...reglagesDe('commun')),
+    partie('Appli', bouton('Couleurs', themeDe(tout.perso.reglages).nom, feuilleCouleurs), bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))].filter(Boolean);
 }
 // Chacun choisit ses couleurs : le choix est rangé dans son propre compte.
 function feuilleCouleurs() {
-  const actuel = themeDe(data.reglages).id;
+  const actuel = themeDe(tout.perso.reglages).id;
   ouvrirFeuille('Couleurs', [h('p', { className: 'aide' }, 'Seulement pour ton compte, sur tous tes appareils.'),
-    ...THEMES.map(t => h('button', { type: 'button', className: 'theme', 'aria-pressed': String(t.id === actuel), onclick() { fermer(); if (t.id !== actuel) ecrire([{ doc: ['reglages', 'apparence'], valeur: { theme: t.id } }], 'Couleurs changées.'); } },
+    ...THEMES.map(t => h('button', { type: 'button', className: 'theme', 'aria-pressed': String(t.id === actuel), onclick() { fermer(); if (t.id !== actuel) ecrire([{ esp: 'perso', doc: ['reglages', 'apparence'], valeur: { theme: t.id } }], 'Couleurs changées.'); } },
       h('span', { className: 'echantillons', 'aria-hidden': 'true' }, t.apercu.map(c => h('i', { style: `background:${c}` }))), h('b', {}, t.nom), h('small', {}, t.aide)))],
   [h('button', { type: 'button', className: 'principal', onclick: fermer }, 'Fermer')]);
 }
 function sortir() {
-  const attend = etatBase.enAttente;
+  const attend = Object.values(etats).some(e => e.enAttente);
   ouvrirFeuille('Se déconnecter ?', [h('p', {}, attend ? "Attention : des lignes n'ont pas encore été envoyées et seraient perdues. Attends d'avoir du réseau." : 'Tes comptes restent enregistrés. Il faudra ton mail et ton mot de passe pour revenir.')],
     [h('button', { className: 'second danger', type: 'button', disabled: attend, onclick: () => D.deconnecter() }, 'Se déconnecter')]);
 }
 async function exporter() {
-  const onglets = I.pourExport(data, courant, C.reportDe);
+  const commun = espace === 'commun', reglages = { ...data.reglages, categories: { liste: cats() }, patrimoine: data.reglages.patrimoine || { comptes: commun ? C.COMPTES_COMMUN : C.COMPTES } };
+  const onglets = I.pourExport({ ...data, reglages }, courant, C.reportDe, commun && prenom);
   if (!onglets) return annoncer("Il n'y a encore rien à exporter.");
   const { ecrireXlsx } = await import('./classeur.js');
-  const f = new File([ecrireXlsx(onglets)], `Nos comptes ${C.jourIso(new Date())}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const f = new File([ecrireXlsx(onglets)], `${commun ? 'Compte commun' : 'Nos comptes'} ${C.jourIso(new Date())}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) {
     try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -207,47 +291,64 @@ const refuser = (texte, champ) => { $('s-erreur').textContent = texte; champ?.fo
 // Ajouter ou modifier une transaction. l absent = nouvelle ligne, datée d'aujourd'hui.
 function feuilleLigne(l) {
   courant = C.moisDe(new Date());
+  const communOuvert = !!(tout.commun && moi());
+  let ou = espace === 'commun' && communOuvert ? 'commun' : 'perso';
+  if (l?.lien) return ouvrirVersement(l, 'lignes', l.mois);
+  if (l?.remb && ou === 'perso') {
+    if (!communOuvert) return annoncer("Cette ligne est liée au compte commun, qui n'est pas chargé.");
+    const id = l.id.slice(0, -2);
+    if (tout.commun.lignes[id]) { l = { id, ...tout.commun.lignes[id] }; ou = 'commun'; } else { const { remb, ...reste } = l; l = reste; }
+  }
+  if (l?.remb && l.par !== uid) return annoncer(`Payé par ${prenom(l.par)} puis remboursé, à modifier depuis son compte.`);
+  let remb = !!l?.remb;
   let type = l?.type || 'D', categorie = l?.categorie || '', modele = l?.modele || '', choisi = !!l;
   const montant = champMontant(l?.montant), date = h('input', { id: 's-date', type: 'date', value: l ? l.date || '' : C.jourIso(new Date()), onchange: () => dessiner() });
-  const proches = h('div', { className: 'puces proches' }), choixType = h('div', { className: 'choix glisse' }), choixCat = h('div', { className: 'puces' });
+  const proches = h('div', { className: 'puces proches' }), choixType = h('div', { className: 'choix glisse' }), choixCat = h('div', { className: 'puces' }), choixOu = h('div', {}), zoneRemb = h('div', {});
   const libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: 'Ex. : Pizza', enterKeyHint: 'done', value: l?.libelle || '', oninput: proposerCat });
   const moisVise = () => date.value.slice(0, 7) || l?.mois || courant;
   function proposerCat() {
-    if (!choisi) { const p = C.proposer(data, libelle.value, type); categorie = p?.categorie || ''; modele = p?.modele && actifs().some(f => f.id === p.modele) ? p.modele : ''; }
+    if (!choisi) { const p = C.proposer(tout[ou], libelle.value, type), devine = ou === 'commun' && type === 'D' && libelle.value.trim() && C.classer(libelle.value); categorie = p?.categorie || (devine && devine !== 'autres' && cats(ou).some(c => c.id === devine) ? devine : ''); modele = p?.modele && actifs().some(f => f.id === p.modele) ? p.modele : ''; }
     dessiner();
   }
   function changerType(t) { if (t !== type) { type = t; modele = ''; } proposerCat(); }
-  const actifs = () => C.detailMois(data, moisVise()).fixes.filter(f => f.type === type && (f.avecTickets || f.id === modele));
+  const actifs = () => C.detailMois(tout[ou], moisVise()).fixes.filter(f => f.type === type && (f.avecTickets || f.id === modele));
   function dessiner() {
     montant.className = type === 'R' ? 'recu' : 'paye';
     choixType.replaceChildren(...[['D', 'Dépense'], ['R', 'Revenu']].map(([t, nom]) => h('button', { type: 'button', className: t === 'R' ? 'entre' : 'sort', 'aria-pressed': String(type === t), onclick: () => changerType(t) }, nom)));
     choixType.style.setProperty('--p', type === 'R' ? 1 : 0); choixType.classList.toggle('revenu', type === 'R');
-    proches.replaceChildren(...C.libellesProches(data, libelle.value, type).map(n => h('button', { type: 'button', className: 'puce', onclick() { libelle.value = n; proposerCat(); } }, n)));
+    if (!l && communOuvert) choixOu.replaceChildren(deux(ESPACES, ou, e => { if (e === ou) return; ou = e; choisi = false; modele = ''; proposerCat(); }, 'Où ajouter la ligne'));
+    const vire = ou === 'perso' && communOuvert && type === 'D' && categorie === C.VIREMENT && moisVise() >= C.DEBUT_REPORT;
+    zoneRemb.replaceChildren(...(ou === 'commun' && type === 'D' ? [h('button', { type: 'button', className: 'puce rembourse', 'aria-pressed': String(remb), onclick() { remb = !remb; dessiner(); } }, 'Payé par moi, remboursé par le commun'), remb && h('p', { className: 'aide' }, 'La dépense et son remboursement seront aussi notés dans tes comptes.')]
+      : ou === 'commun' ? [h('p', { className: 'aide' }, `Ton virement se saisit dans Perso, en dépense « Compte commun ».`)] : [vire && h('p', { className: 'aide' }, 'Ajouté aussi comme versement dans le compte commun.')]).filter(Boolean));
+    proches.replaceChildren(...C.libellesProches(tout[ou], libelle.value, type).map(n => h('button', { type: 'button', className: 'puce', onclick() { libelle.value = n; proposerCat(); } }, n)));
     const puce = (nom, cat, actif, action) => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(actif), onclick() { choisi = true; action(); dessiner(); } }, point(cat), nom);
     choixCat.replaceChildren(
       ...actifs().map(f => puce(`Ticket ${f.libelle.trim()}`, f.categorie, modele === f.id, () => { modele = f.id; categorie = f.categorie; })),
-      ...cats().map(c => puce(c.nom, c.id, !modele && categorie === c.id, () => { modele = ''; categorie = c.id; })),
+      ...cats(ou).map(c => puce(c.nom, c.id, !modele && categorie === c.id, () => { modele = ''; categorie = c.id; })),
       puce(type === 'D' ? C.SANS_CATEGORIE : 'Sans catégorie', '', !modele && !categorie, () => { modele = ''; categorie = ''; }));
   }
   dessiner();
-  ouvrirFeuille(l ? 'Modifier la ligne' : 'Ajouter', [montant, erreur(), choixType,
+  ouvrirFeuille(l ? 'Modifier la ligne' : 'Ajouter', [choixOu, montant, erreur(), choixType, zoneRemb,
     h('label', { htmlFor: 's-libelle' }, 'Libellé'), libelle, proches,
     h('label', {}, 'Catégorie'), choixCat,
     h('label', { htmlFor: 's-date' }, 'Date'), date, l && !l.date && h('p', { className: 'aide' }, `Sans date dans ton fichier. La ligne reste en ${C.nomMois(l.mois).toLowerCase()}.`)],
-  [h('button', { className: 'principal' }, 'Enregistrer'), l && h('button', { type: 'button', className: 'second danger', onclick() { fermer(); ecrire([{ doc: ['lignes', l.id], valeur: null }], `« ${l.libelle} » supprimé.`); } }, 'Supprimer')],
+  [h('button', { className: 'principal' }, 'Enregistrer'), l && h('button', { type: 'button', className: 'second danger', onclick() { fermer(); ecrire(l.remb ? C.rembourse(l.id, null, uid) : [{ esp: ou, doc: ['lignes', l.id], valeur: null }], `« ${l.libelle} » supprimé.`); } }, 'Supprimer')],
   () => {
     const c = C.lireMontant(montant.value), nom = libelle.value.trim(), m = moisVise();
     if (!c) return refuser('Écris un montant, par exemple 12,50.', montant);
     if (!nom) return refuser('Écris un libellé.', libelle);
     if (!l && !/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return refuser('Choisis une date.', date);
     if (modele && !actifs().some(f => f.id === modele)) modele = '';
-    const { id, ...avant } = l || {};
+    const { id: ancien, remb: avantRemb, ...avant } = l || {}, id = ancien || crypto.randomUUID();
     const valeur = { ...avant, mois: m, type, libelle: nom, montant: c, categorie, date: date.value, ordre: l?.ordre ?? Date.now() };
+    if (ou === 'commun' && !l) valeur.par = uid;
     if (modele) valeur.modele = modele; else delete valeur.modele;
     fermer();
-    const ops = [{ doc: ['lignes', id || crypto.randomUUID()], valeur }], depasse = type === 'D' && C.budgetsMois(I.appliquer(data, ops), m, cats()).find(b => b.id === categorie && b.depasse);
-    ecrire(ops, (l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés en ${C.nomMois(m).toLowerCase()}.`) + (depasse ? ` Budget ${depasse.nom} dépassé de ${C.euros(-depasse.reste)}.` : ''));
-    if (vue === 'mois' && m !== mois) allerMois(m);
+    // Si la ligne n'est plus « remboursée », ses deux lignes perso s'en vont.
+    const ops = ou === 'commun' && type === 'D' && remb ? C.rembourse(id, valeur, uid, cats('perso')) : [{ esp: ou, doc: ['lignes', id], valeur }, ...(avantRemb ? C.rembourse(id, null, uid).slice(1) : [])];
+    const depasse = type === 'D' && C.budgetsMois(I.appliquer(tout[ou], ops.filter(o => o.esp === ou)), m, cats(ou)).find(b => b.id === categorie && b.depasse);
+    ecrire(ops, (l ? 'Ligne modifiée.' : `${C.euros(c)} ajoutés ${ou === 'commun' ? 'au commun ' : ''}en ${C.nomMois(m).toLowerCase()}.`) + (depasse ? ` Budget ${depasse.nom} dépassé de ${C.euros(-depasse.reste)}.` : ''));
+    if (vue === 'mois' && ou !== espace && !l) { passer(ou); mois = m; aller('mois'); } else if (vue === 'mois' && m !== mois) allerMois(m);
   });
   glisserType($('feuille').querySelector('.corps'), choixType, () => type, changerType);
   if (!l) montant.focus();
@@ -276,6 +377,7 @@ function glisserType(zone, bouton, lire, changer) {
 
 // Ligne fixe : pour un seul mois, ou pour ce mois et les suivants. Un mois passé ne se change que seul.
 function feuilleFixe(id, m, type) {
+  if (id && data.modeles[id].lien) return ouvrirVersement({ id, lien: data.modeles[id].lien }, 'modeles', m);
   const modele = id ? data.modeles[id] : null, f = modele && C.ficheFixe(modele, m), passe = m < courant, nom = C.nomMois(m).toLowerCase();
   let categorie = f?.categorie || '';
   const montant = champMontant(f?.montant); montant.className = type === 'R' ? 'recu' : 'paye';
@@ -283,7 +385,7 @@ function feuilleFixe(id, m, type) {
   const choixCat = h('div', { className: 'puces' }), tickets = h('input', { type: 'checkbox', checked: !!modele?.tickets });
   const dessiner = () => choixCat.replaceChildren(...[...cats(), { id: '', nom: C.SANS_CATEGORIE }].map(c => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(categorie === c.id), onclick() { categorie = c.id; dessiner(); } }, point(c.id), c.nom)));
   dessiner();
-  const enregistrer = (fiche, suivants, texte) => { fermer(); ecrire([{ doc: ['modeles', id || crypto.randomUUID()], valeur: { ...C.changerFixe(modele, m, fiche, suivants), tickets: tickets.checked } }], texte); };
+  const enregistrer = (fiche, suivants, texte) => { fermer(); ecrire([{ doc: ['modeles', id || crypto.randomUUID()], valeur: { ...C.changerFixe(modele, m, fiche, suivants), tickets: tickets.checked, ...(!id && espace === 'commun' ? { par: uid } : {}) } }], texte); };
   const retirer = suivants => enregistrer({ ...f, actif: false }, suivants, `« ${f.libelle} » retiré${suivants ? ` à partir de ${nom}` : ` de ${nom}`}.`);
   const boutons = passe ? [h('button', { className: 'principal', value: 'un' }, `Enregistrer pour ${nom} seulement`)]
     : [h('button', { className: 'principal', value: 'un' }, 'Ce mois seulement'), h('button', { className: 'principal', value: 'suite' }, 'Ce mois et les suivants')];
@@ -308,19 +410,23 @@ async function lireFichier(fichier) {
     lu = I.lireClasseur(lireXlsx(new Uint8Array(await fichier.arrayBuffer())));
   } catch (e) { return ouvrirFeuille('Import impossible', [h('p', {}, e.message)], [h('button', { type: 'button', className: 'principal', onclick: fermer }, 'Fermer')]); }
   courant = C.moisDe(new Date());
-  if (etatBase.horsLigne) return annoncer("Il faut du réseau pour importer. Réessaie dans un instant.");
+  const commun = lu.espace === 'commun';
+  if (commun && !(tout.commun && moi())) { passer('commun'); aller('mois'); return annoncer("C'est le fichier commun. Ouvre d'abord le compte commun, puis recommence."); }
+  passer(lu.espace);
+  if (etats[espace]?.horsLigne) return annoncer("Il faut du réseau pour importer. Réessaie dans un instant.");
   const { bilan } = I.preparerImport(lu, data, courant), retirer = h('input', { type: 'checkbox' });
   const liste = (titre, l) => l.length > 0 && h('details', {}, h('summary', {}, `${titre} (${l.length})`), h('ul', { className: 'points' }, l.map(x => h('li', {}, x))));
   const s = (n, un, des) => `${n} ${n > 1 ? des : un}`;
   ouvrirFeuille('Vérifie avant d’importer', [
+    h('p', {}, h('b', {}, commun ? 'Fichier du compte commun' : 'Fichier de tes comptes perso')),
     h('p', {}, `De ${C.nomMois(lu.mois[0].mois).toLowerCase()} à ${C.nomMois(lu.mois.at(-1).mois).toLowerCase()} :`),
     h('ul', { className: 'points' }, h('li', {}, s(bilan.nouvelles, 'transaction à ajouter', 'transactions à ajouter')), h('li', {}, s(bilan.fixes, 'montant fixe à ajouter', 'montants fixes à ajouter')), bilan.deja > 0 && h('li', {}, `${s(bilan.deja, 'valeur déjà importée, laissée telle quelle', 'valeurs déjà importées, laissées telles quelles')}`)),
     liste('À vérifier dans le fichier', lu.alertes), liste("Modifiées dans l'appli, gardées", bilan.gardees), liste('Plus dans le fichier', bilan.disparues),
-    bilan.disparues.length > 0 && h('label', { className: 'bascule' }, retirer, 'Retirer aussi ces lignes de mes comptes'),
-    h('p', { className: 'aide' }, 'Le fichier reste sur ton téléphone. Seules les lignes vont dans ton espace privé.')],
+    bilan.disparues.length > 0 && h('label', { className: 'bascule' }, retirer, 'Retirer aussi ces lignes de l’appli'),
+    h('p', { className: 'aide' }, 'Le fichier reste sur ton téléphone. ' + (commun ? 'Les lignes iront dans le compte commun, visible par vous deux.' : 'Seules les lignes vont dans ton espace privé.'))],
   [h('button', { className: 'principal', id: 'lancer' }, 'Importer')], async () => {
     $('lancer').disabled = true; $('lancer').textContent = 'Import en cours…';
-    try { await base.ecrire(I.preparerImport(lu, data, courant, retirer.checked).ops); feuilleControle(); }
+    try { await D.ecrire(uid, completer(I.preparerImport(lu, data, courant, retirer.checked).ops)); afficher(); feuilleControle(); }
     catch (e) { console.error(e.code || e.message); fermer(); annoncer("L'import a échoué. Relance-le : rien ne sera en double."); }
   });
 }
@@ -337,25 +443,36 @@ function feuilleControle() {
 }
 
 /* ---------- Connexion ---------- */
-let etatBase = { horsLigne: true, enAttente: false };
+const etats = {};
+let ouverts = [], communRefuse = false;
 function montrer(quoi) { for (const id of ['attente', 'acces', 'appli']) $(id).hidden = id !== quoi; }
 function surSession(utilisateur) {
-  base?.fermer(); base = data = null;
+  ouverts.forEach(o => o.fermer()); ouverts = []; uid = utilisateur?.uid || null;
+  tout.perso = tout.commun = data = null; communRefuse = rattrapage = false; for (const k in etats) delete etats[k];
   if (!utilisateur) return montrer('acces');
   montrer('attente');
-  base = D.ouvrir(utilisateur.uid, (d, etat) => {
-    const premiere = !data;
-    data = d; etatBase = etat;
-    appliquerTheme(themeDe(d.reglages));
+  const recu = esp => (d, etat) => {
+    const premiere = !tout.perso;
+    tout[esp] = d; etats[esp] = etat;
+    if (!tout.perso) return;
+    appliquerTheme(themeDe(tout.perso.reglages));
     if (premiere) montrer('appli');
-    $('etat').hidden = !(etat.horsLigne && !navigator.onLine);
-    $('etat').textContent = etat.enAttente ? 'Hors connexion. Tes ajouts partiront au retour du réseau.' : 'Hors connexion. Tu vois la dernière copie.';
-    afficher();
-  }, e => {
+    const l = Object.values(etats);
+    $('etat').hidden = !(l.some(e => e.horsLigne) && !navigator.onLine);
+    $('etat').textContent = l.some(e => e.enAttente) ? 'Hors connexion. Tes ajouts partiront au retour du réseau.' : 'Hors connexion. Tu vois la dernière copie.';
+    afficher(); rattraper();
+  };
+  const perso = D.ouvrir('perso', uid, recu('perso'), e => {
     console.error(e.code);
-    base?.fermer(); data = null; montrer('attente');
+    ouverts.forEach(o => o.fermer()); tout.perso = data = null; montrer('attente');
     $('attente').replaceChildren(e.code === 'permission-denied' ? "Ce compte n'a pas accès à l'appli." : 'Impossible de charger les comptes. Vérifie le réseau, puis rouvre l’appli.', h('button', { className: 'second', onclick: () => D.deconnecter() }, 'Se déconnecter'));
   });
+  // Un souci avec le commun ne bloque jamais les comptes perso.
+  const commun = D.ouvrir('commun', uid, recu('commun'), e => {
+    if (communRefuse) return;
+    console.warn('commun', e.code); communRefuse = true; commun.fermer(); tout.commun = null; delete etats.commun; afficher();
+  });
+  ouverts = [perso, commun];
 }
 const PANNES = { 'auth/network-request-failed': 'Pas de réseau. Réessaie.', 'auth/too-many-requests': 'Trop d’essais. Attends quelques minutes.', 'auth/invalid-email': 'Cette adresse mail est incomplète.' };
 $('form-acces').addEventListener('submit', async e => {
@@ -376,12 +493,13 @@ $('oubli').addEventListener('click', async () => {
   $('oubli').disabled = false;
 });
 
-document.querySelectorAll('[data-vue]').forEach(b => b.addEventListener('click', () => { if (b.dataset.vue === 'mois' && vue === 'mois') return allerMois(courant, true); aller(b.dataset.vue); }));
+document.querySelectorAll('[data-vue]').forEach(b => b.addEventListener('click', () => { const { vue: v, espace: e } = b.dataset; if (v === 'mois' && vue === 'mois' && e === espace && $('ruban')) return allerMois(courant, true); if (e) passer(e); aller(v); }));
 $('ajouter').addEventListener('click', () => feuilleLigne());
 // Au retour dans l'appli, le mois en cours a pu changer (« Prévisionnel » devient « Réel » le 1er).
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const m = C.moisDe(new Date());
+  dessinerHaut();
   if (m !== courant) { courant = m; if (!$('feuille').open) afficher(); }
 });
 appliquerTheme();

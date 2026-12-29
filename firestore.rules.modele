@@ -9,6 +9,10 @@ service cloud.firestore {
     match /comptes/{uid}/{document=**} {
       allow read, write: if membre() && request.auth.uid == uid;
     }
+    // Compte commun : les deux membres, et personne d'autre.
+    match /commun/compte/{document=**} {
+      allow read, write: if membre();
+    }
     // Tout le reste est refusé.
   }
 }

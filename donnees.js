@@ -1,4 +1,4 @@
-// Connexion et données (Firebase). Chaque personne ne lit que comptes/{son identifiant}.
+// Connexion et données (Firebase). Chaque personne ne lit que comptes/{son identifiant} et le compte commun.
 import * as f from './vendor/firebase.js';
 const PARTIES = ['lignes', 'modeles', 'reglages', 'soldes'];
 let app, auth, db, reglage;
@@ -26,24 +26,24 @@ export async function deconnecter() {
   location.reload();
 }
 
-export function ouvrir(uid, recevoir, erreur) {
+const racine = (espace, uid) => (espace === 'commun' ? ['commun', 'compte'] : ['comptes', uid]);
+export function ouvrir(espace, uid, recevoir, erreur) {
   const data = {}, etat = {};
-  const chemin = p => f.collection(base(), 'comptes', uid, p);
+  const chemin = p => f.collection(base(), ...racine(espace, uid), p);
   const arrets = PARTIES.map(p => f.onSnapshot(chemin(p), { includeMetadataChanges: true }, snap => {
     if (!data[p] || snap.docChanges().length) data[p] = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
     etat[p] = snap.metadata;
     const e = Object.values(etat);
     if (e.length === PARTIES.length) recevoir({ ...data }, { horsLigne: e.some(m => m.fromCache), enAttente: e.some(m => m.hasPendingWrites) });
   }, erreur));
-  return {
-    fermer: () => arrets.forEach(a => a()),
-    // ops : { doc: [partie, id], valeur } ; valeur null = supprimer. La promesse attend le serveur.
-    async ecrire(ops) {
-      for (let i = 0; i < ops.length; i += 450) {
-        const lot = f.writeBatch(base());
-        for (const { doc: [p, id], valeur } of ops.slice(i, i + 450)) valeur === null ? lot.delete(f.doc(chemin(p), id)) : lot.set(f.doc(chemin(p), id), valeur);
-        await lot.commit();
-      }
-    },
-  };
+  return { fermer: () => arrets.forEach(a => a()) };
+}
+// ops : { esp, doc: [partie, id], valeur } ; valeur null = supprimer. La promesse attend le serveur.
+// Un même envoi peut toucher les comptes perso et le commun : tout passe, ou rien.
+export async function ecrire(uid, ops) {
+  for (let i = 0; i < ops.length; i += 450) {
+    const lot = f.writeBatch(base());
+    for (const { esp, doc: [p, id], valeur } of ops.slice(i, i + 450)) { const d = f.doc(base(), ...racine(esp, uid), p, id); valeur === null ? lot.delete(d) : lot.set(d, valeur); }
+    await lot.commit();
+  }
 }

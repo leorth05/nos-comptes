@@ -1,5 +1,5 @@
 // Import du classeur « Compte Perso » : lecture, préparation sans doublon, puis contrôle avec le Dashboard.
-import { patrimoine, COMPTES, normaliser, enId, decaler, ficheFixe, totauxMois, detailMois, nomMois, CATEGORIES, SANS_CATEGORIE } from './calculs.js';
+import { patrimoine, COMPTES, CATEGORIES_COMMUN, empreinte, normaliser, enId, decaler, ficheFixe, totauxMois, detailMois, nomMois, CATEGORIES, SANS_CATEGORIE } from './calculs.js';
 
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
 const SANS = '-'; // Firestore refuse un nom de champ vide
@@ -62,14 +62,16 @@ export function lireClasseur(classeur) {
     if (brut === '🏦') { zone = 'patrimoine'; continue; }
     if (nom === 'categorie') { zone = 'categories'; continue; }
     if (nom === 'total patrimoine' || (zone === 'categories' && nom === 'total')) { zone = ''; continue; }
-    const champ = !zone && { 'total revenus': 'revenus', 'depenses': 'depenses', 'bilan net': 'bilan' }[nom];
+    const champ = !zone && { 'total revenus': 'revenus', 'depenses': 'depenses', 'total depenses': 'depenses', 'bilan net': 'bilan' }[nom];
     if (!brut || (!zone && !champ)) continue;
     const vus = moisCol.map(([c, m]) => [m, centimes(dash[c + l], nomDash, l)]);
     if (zone === 'patrimoine') { lu.comptes.push({ id: enId(brut), nom: brut }); for (const [m, v] of vus) if (v !== null) (lu.soldes[m] ||= {})[enId(brut)] = v; }
     else for (const [m, v] of vus) if (v !== null) { if (zone) lu.reference[m].categories[/^epargne/.test(nom) ? SANS : enId(brut)] = v; else lu.reference[m][champ] = v; }
   }
   const p = classeur[Object.keys(classeur).find(n => cle(n) === 'parametres')];
-  if (!p) lu.alertes.push("Onglet Paramètres introuvable : catégories de base, sans budget.");
+  lu.espace = /compte commun/.test(cle(dash.B2?.v)) ? 'commun' : 'perso';
+  if (lu.espace === 'commun') lu.categories = CATEGORIES_COMMUN.map(c => ({ ...c }));
+  else if (!p) lu.alertes.push("Onglet Paramètres introuvable : catégories de base, sans budget.");
   else for (let l = 4; p['A' + l]?.v; l++) lu.categories.push({ id: enId(p['A' + l].v), nom: String(p['A' + l].v).trim(), budget: centimes(p['B' + l], 'Paramètres', l) });
 
   const connues = new Set((lu.categories.length ? lu.categories : CATEGORIES).map(c => c.id));
@@ -80,12 +82,6 @@ export function lireClasseur(classeur) {
   return lu;
 }
 
-function empreinte(s) { // cyrb53
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
-  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
-  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
-}
 const signature = x => empreinte([x.type, normaliser(x.libelle), x.montant, x.categorie || ''].join('|'));
 const valeurFixe = x => `${x?.montant ?? ''}|${x?.categorie || ''}`;
 
@@ -95,6 +91,8 @@ export function preparerImport(lu, data, courant, retirerDisparues = false) {
   const suivi = data.reglages.import || {}, dejaLignes = new Set(suivi.lignes || []), dejaFixes = suivi.fixes || {};
   const ops = [], bilan = { nouvelles: 0, deja: 0, disparues: [], gardees: [], fixes: 0 };
   const vues = new Set(), suiviFixes = {}, modeles = {};
+  // Le fichier du commun n'a pas de catégories : celles choisies dans l'appli ne comptent pas comme une modification.
+  const commun = lu.espace === 'commun', comme = f => valeurFixe(commun && f ? { ...f, categorie: '' } : f), signe = l => signature(commun ? { ...l, categorie: '' } : l);
 
   for (const m of lu.mois) {
     const rang = {};
@@ -130,8 +128,8 @@ export function preparerImport(lu, data, courant, retirerDisparues = false) {
       const k = `${id}|${mois}`, v = suiviFixes[k] = valeurFixe(f);
       if (neuf) { if (mois <= courant) m.mois[mois] = { ...f, reel: true }; bilan.fixes++; }
       else if (dejaFixes[k] === v) bilan.deja++;
-      else if (!actuel || (dejaFixes[k] !== undefined && valeurFixe(ficheFixe(m, mois)) !== dejaFixes[k])) bilan.gardees.push(`${nomMois(mois)} : ${f.libelle}`);
-      else { m.mois[mois] = mois <= courant ? { ...f, reel: true } : f; change = true; bilan.fixes++; }
+      else if (!actuel || (dejaFixes[k] !== undefined && comme(ficheFixe(m, mois)) !== dejaFixes[k])) bilan.gardees.push(`${nomMois(mois)} : ${f.libelle}`);
+      else { const g = { ...f, categorie: f.categorie || (commun && Object.values(m.mois).concat(Object.values(m.versions)).find(x => x.categorie)?.categorie) || '' }; m.mois[mois] = mois <= courant ? { ...g, reel: true } : g; change = true; bilan.fixes++; }
     }
     if (change) ops.push({ doc: ['modeles', id], valeur: m });
   }
@@ -140,7 +138,7 @@ export function preparerImport(lu, data, courant, retirerDisparues = false) {
   const gardes = new Set();
   for (const id of dejaLignes) if (!vues.has(id)) {
     const l = data.lignes[id];
-    if (l && id.split('-').at(-2) === signature(l)) {
+    if (l && id.split('-').at(-2) === signe(l)) {
       bilan.disparues.push(`${nomMois(l.mois)} : ${l.libelle}`);
       if (retirerDisparues) { ops.push({ doc: ['lignes', id], valeur: null }); continue; }
     }
@@ -148,7 +146,7 @@ export function preparerImport(lu, data, courant, retirerDisparues = false) {
   }
   for (const [k, v] of Object.entries(dejaFixes)) if (!(k in suiviFixes)) {
     const [id, mois] = k.split('|'), op = ops.find(o => o.doc[1] === id && o.doc[0] === 'modeles'), m = op?.valeur || structuredClone(data.modeles[id] || null), f = m && ficheFixe(m, mois);
-    if (f && valeurFixe(f) === v) {
+    if (f && comme(f) === v) {
       bilan.disparues.push(`${nomMois(mois)} : ${f.libelle} (ligne fixe)`);
       if (retirerDisparues) { m.mois = { ...m.mois, [mois]: { ...f, actif: false } }; if (!op) ops.push({ doc: ['modeles', id], valeur: m }); continue; }
     }
@@ -178,13 +176,14 @@ export function comparer(data, reference) {
     const r = reference[mois], t = totauxMois(data, mois), points = [];
     const point = (nom, appli, fichier) => points.push({ nom, appli, fichier: fichier ?? null, ecart: fichier == null ? null : appli - fichier });
     point('Revenus', t.revenus, r.revenus); point('Dépenses', t.depenses, r.depenses); point('Bilan net', t.bilan, r.bilan);
-    for (const id of new Set([...Object.keys(r.categories), ...Object.keys(t.categories).map(c => c || SANS)])) point(id === SANS ? SANS_CATEGORIE : noms[id] || id, t.categories[id === SANS ? '' : id] || 0, r.categories[id]);
+    // Le Dashboard du commun n'a pas de catégories : rien à comparer.
+    if (Object.keys(r.categories).length) for (const id of new Set([...Object.keys(r.categories), ...Object.keys(t.categories).map(c => c || SANS)])) point(id === SANS ? SANS_CATEGORIE : noms[id] || id, t.categories[id === SANS ? '' : id] || 0, r.categories[id]);
     return { mois, points, ecarts: points.filter(p => p.ecart !== 0) };
   });
 }
 
 /* Copie de sauvegarde : Résumé, Lignes, Catégories et Patrimoine. */
-export function pourExport(data, courant, reportDe) {
+export function pourExport(data, courant, reportDe, prenom) {
   const noms = Object.fromEntries((data.reglages.categories?.liste || CATEGORIES).map(c => [c.id, c.nom]));
   const mois = new Set(Object.values(data.lignes).map(l => l.mois));
   for (const m of Object.values(data.modeles)) for (const k of [...Object.keys(m.mois || {}), ...Object.keys(m.versions || {})]) mois.add(k);
@@ -192,12 +191,12 @@ export function pourExport(data, courant, reportDe) {
   if (!mois.size && !soldes.length) return null;
   if (!mois.size) mois.add(courant);
   const fin = [...mois, courant].sort().at(-1), fiscale = decaler(fin, (18 - Number(fin.slice(5))) % 12);
-  const resume = [['Mois', 'Statut', 'Revenus', 'Dépenses', 'Bilan net', "Report du mois d'avant", 'Bilan + report']], lignes = [['Mois', 'Date', 'Partie', 'Libellé', 'Type', 'Montant', 'Catégorie']], ids = Object.keys(noms), cats = [['Mois', ...ids.map(i => noms[i]), 'Épargne / sans catégorie'], ['Budget par mois', ...(data.reglages.categories?.liste || CATEGORIES).map(c => c.budget == null ? '' : { c: c.budget })]];
+  const resume = [['Mois', 'Statut', 'Revenus', 'Dépenses', 'Bilan net', "Report du mois d'avant", 'Bilan + report']], lignes = [['Mois', 'Date', 'Partie', 'Libellé', 'Type', 'Montant', 'Catégorie', ...(prenom ? ['Ajouté par'] : [])]], ids = Object.keys(noms), cats = [['Mois', ...ids.map(i => noms[i]), 'Épargne / sans catégorie'], ['Budget par mois', ...(data.reglages.categories?.liste || CATEGORIES).map(c => c.budget == null ? '' : { c: c.budget })]];
   for (let m = [...mois].sort()[0]; m <= fiscale; m = decaler(m, 1)) {
     const t = totauxMois(data, m), r = reportDe(data, m), d = detailMois(data, m);
     resume.push([nomMois(m), m > courant ? 'Prévisionnel' : 'Réel', { c: t.revenus }, { c: t.depenses }, { c: t.bilan }, r == null ? '' : { c: r }, { c: t.bilan + (r || 0) }]);
     cats.push([nomMois(m), ...[...ids, ''].map(i => ({ c: t.categories[i] || 0 }))]);
-    const ligne = (partie, x, montant = x.montant) => lignes.push([m, x.date || '', partie, x.libelle, x.type, montant == null ? '' : { c: montant }, noms[x.categorie] || '']);
+    const ligne = (partie, x, montant = x.montant) => lignes.push([m, x.date || '', partie, x.libelle, x.type, montant == null ? '' : { c: montant }, noms[x.categorie] || '', ...(prenom ? [prenom(x.par || data.modeles[x.id]?.par)] : [])]);
     for (const f of d.fixes) { if (!f.tickets.length || f.reel) ligne('Fixe', f, f.prevu); f.tickets.forEach(k => ligne(`Ticket ${f.libelle}`, k)); }
     d.transactions.forEach(x => ligne('Transaction', x));
   }

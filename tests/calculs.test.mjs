@@ -125,3 +125,58 @@ test('export : patrimoine avec cases vides', () => {
   const o = I.pourExport({ lignes: {}, modeles: {}, reglages: {}, soldes: { '2026-07': { 'livret-a': 1050 } } }, '2026-12', C.reportDe), p = o.find(x => x.nom === 'Patrimoine').lignes;
   assert.equal(p[1][1], ''); assert.deepEqual(p[1][2], { c: 1050 }); assert.deepEqual(p[1].at(-1), { c: 1050 });
 });
+
+/* ---------- Compte commun ---------- */
+const neuf = () => ({ lignes: {}, modeles: {}, reglages: {}, soldes: {} });
+const fixe = (libelle, type, montant, categorie = '') => ({ tickets: false, mois: { '2026-12': { libelle, type, montant: montant - 100, categorie, reel: true } }, versions: { '2027-01': { libelle, type, montant, categorie } } });
+const joindre = (perso, commun, uid, ops) => {
+  ops = ops.map(o => ({ esp: 'perso', ...o })); let p = I.appliquer(perso, ops.filter(o => o.esp === 'perso')), c = I.appliquer(commun, ops.filter(o => o.esp === 'commun'));
+  c = I.appliquer(c, C.miroir(p, c, uid)); assert.deepEqual(C.miroir(p, c, uid), [], 'une seconde passe ne change rien'); return [p, c];
+};
+test('commun : un virement saisi une fois, sans toucher aux mois passés', () => {
+  let p = { ...neuf(), modeles: { vir: fixe('Virement secret', 'D', 30000, C.VIREMENT), loy: fixe('Autre', 'D', 999) } }, c = { ...neuf(), modeles: { a: fixe('Virement A', 'R', 30000), b: fixe('Virement B', 'R', 40000) } };
+  const avant = ['2026-12', '2027-01', '2027-03'].map(m => C.totauxMois(c, m).revenus);
+  [p, c] = joindre(p, c, 'u1', C.relier(p, c, 'u1', 'Ana'));
+  assert.equal(Object.keys(c.modeles).length, 2, 'rien tant que le versement n’est pas choisi');
+  assert.deepEqual(C.aRelier(c, 'u1').map(f => f.id), ['a', 'b']);
+  [p, c] = joindre(p, c, 'u1', C.relier(p, c, 'u1', 'Ana', 'a'));
+  assert.deepEqual(['2026-12', '2027-01', '2027-03'].map(m => C.totauxMois(c, m).revenus), avant);
+  assert.deepEqual(C.aRelier(c, 'u2').map(f => f.id), ['b']);
+  assert.ok(!JSON.stringify(c).includes('secret') && !JSON.stringify(c).includes('999'), 'rien d’autre des comptes perso');
+  // Un seul mois changé, puis ce mois et les suivants, puis retiré.
+  [p, c] = joindre(p, c, 'u1', [{ doc: ['modeles', 'vir'], valeur: C.changerFixe(p.modeles.vir, '2027-02', { libelle: 'V', type: 'D', montant: 10000, categorie: C.VIREMENT }, false) }]);
+  assert.deepEqual(['2026-12', '2027-01', '2027-02', '2027-03'].map(m => C.totauxMois(c, m).revenus), [69800, 70000, 50000, 70000]);
+  [p, c] = joindre(p, c, 'u1', [{ doc: ['modeles', 'vir'], valeur: C.changerFixe(p.modeles.vir, '2027-03', { ...C.ficheFixe(p.modeles.vir, '2027-03'), actif: false }, true) }]);
+  assert.deepEqual(['2027-02', '2027-03'].map(m => C.totauxMois(c, m).revenus), [50000, 40000]);
+  // Virement ponctuel : ajouté, puis changé de catégorie. Avant 2027, rien n'est copié.
+  const l = { mois: '2027-03', date: '2027-03-04', type: 'D', libelle: 'Complément', montant: 1234, categorie: C.VIREMENT };
+  [p, c] = joindre(p, c, 'u1', [{ doc: ['lignes', 'x'], valeur: l }, { doc: ['lignes', 'y'], valeur: { ...l, mois: '2026-12' } }]);
+  assert.equal(C.totauxMois(c, '2027-03').revenus, 41234); assert.equal(C.totauxMois(c, '2026-12').revenus, 69800);
+  const [idc] = Object.keys(c.lignes); assert.equal(C.sourceDe(p, 'lignes', idc, 'u1'), 'x');
+  assert.deepEqual(C.versements(c, '2027-03'), [{ uid: 'u1', prenom: 'Ana', montant: 1234 }]); assert.equal(C.versements(c, '2026-12')[0].montant, 29900);
+  [p, c] = joindre(p, c, 'u1', [{ doc: ['lignes', 'x'], valeur: { ...l, categorie: '' } }]); assert.deepEqual(c.lignes, {});
+});
+test('commun : sans virement perso, il est créé avec le même montant', () => {
+  let p = neuf(), c = { ...neuf(), modeles: { b: fixe('Virement B', 'R', 40000) } };
+  [p, c] = joindre(p, c, 'u2', C.relier(p, c, 'u2', 'Bea', 'b'));
+  assert.equal(C.totauxMois(p, '2027-01').depenses, 40000); assert.equal(C.totauxMois(p, '2026-12').depenses, 0);
+  assert.equal(C.totauxMois(c, '2027-01').revenus, 40000); assert.equal(C.totauxMois(c, '2026-12').revenus, 39900);
+});
+test('commun : prénom donné avant l’import du fichier, rien ne compte double', () => {
+  let p = { ...neuf(), modeles: { vir: fixe('Virement', 'D', 30000, C.VIREMENT) } }, c = neuf();
+  [p, c] = joindre(p, c, 'u1', C.relier(p, c, 'u1', 'Ana')); assert.equal(C.totauxMois(c, '2027-01').revenus, 30000);
+  [p, c] = joindre(p, c, 'u1', [{ esp: 'commun', doc: ['modeles', 'a'], valeur: fixe('Virement A', 'R', 30000) }]); assert.equal(C.totauxMois(c, '2027-01').revenus, 30000);
+  [p, c] = joindre(p, c, 'u1', C.relier(p, c, 'u1', 'Ana', 'a')); assert.equal(C.totauxMois(c, '2027-01').revenus, 30000);
+});
+test('commun : payé par moi puis remboursé', () => {
+  const v = { mois: '2027-01', date: '2027-01-05', libelle: 'Lampe', montant: 2590, categorie: 'maison', ordre: 1 }, ops = C.rembourse('z', v, 'u1', C.CATEGORIES);
+  let [p, c] = joindre(neuf(), I.appliquer(neuf(), C.relier(neuf(), neuf(), 'u1', 'Ana')), 'u1', ops);
+  assert.equal(C.totauxMois(p, '2027-01').bilan, 0); assert.equal(C.totauxMois(p, '2027-01').categories.autres, 2590); assert.equal(C.totauxMois(c, '2027-01').categories.maison, 2590);
+  [p, c] = joindre(p, c, 'u1', C.rembourse('z', null, 'u1')); assert.deepEqual([p.lignes, c.lignes], [{}, {}]);
+});
+test('commun : le classement ne change aucun montant', () => {
+  let c = { ...neuf(), modeles: { l: fixe('Loyer', 'D', 50000) }, lignes: { a: { mois: '2026-12', type: 'D', libelle: 'Sushi ', montant: 1500, categorie: '' }, b: { mois: '2026-11', type: 'D', libelle: 'sushi', montant: 1600, categorie: '' }, r: { mois: '2026-12', type: 'R', libelle: 'Aide', montant: 10, categorie: '' } } };
+  const g = C.aClasser(c); assert.deepEqual(g.map(x => [x.nom, x.propose, x.lignes.length]), [['Loyer', 'loyer', 0], ['Sushi', 'sorties-resto', 2]]);
+  const t = C.totauxMois(c, '2026-12'); c = I.appliquer(c, C.classement(c, g.map(x => ({ groupe: x, categorie: x.propose }))));
+  assert.deepEqual(C.aClasser(c), []); assert.equal(C.totauxMois(c, '2026-12').depenses, t.depenses); assert.deepEqual(C.totauxMois(c, '2026-12').categories, { loyer: 49900, 'sorties-resto': 1500 });
+});

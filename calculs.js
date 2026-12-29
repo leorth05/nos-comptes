@@ -9,6 +9,18 @@ export const CATEGORIES = ['Compte commun', 'Voiture', 'Courses', 'Sorties & res
 
 export const COMPTES = ['Compte courant', 'Livret A', 'Livret Jeune', 'PEL', 'Crypto', 'Autres'].map(nom => ({ id: enId(nom), nom }));
 
+export const CATEGORIES_COMMUN = ['Loyer', 'Énergie & internet', 'Courses', 'Sorties & resto', 'Maison', 'Chat', 'Transport', 'Autres'].map(nom => ({ id: enId(nom), nom, budget: null }));
+export const VIREMENT = 'compte-commun'; // la catégorie perso qui relie une dépense au compte commun
+
+export function empreinte(s) { // cyrb53
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (const ch of s) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
+export const COMPTES_COMMUN = [{ id: 'compte-commun', nom: 'Compte commun' }];
+
 /* ---------- Montants ---------- */
 export function euros(c, signe = '') {
   const a = Math.abs(c), entier = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+$)/g, '\u202f');
@@ -170,4 +182,94 @@ export function chercher(data, texte, categories, courant) {
   const mois = Object.values(data.modeles).flatMap(m => [...Object.keys(m.mois || {}), ...Object.keys(m.versions || {})]).sort();
   for (let m = mois[0]; m && m <= courant; m = decaler(m, 1)) for (const f of detailMois(data, m).fixes) if (!f.vide && bon(f)) res.push({ ...f, mois: m, fixe: true });
   return res.sort((a, b) => b.mois.localeCompare(a.mois) || parDate(a, b));
+}
+
+/* ---------- Compte commun ----------
+   Un virement n'est saisi qu'une fois, dans les comptes perso (catégorie « Compte commun »). À partir de DEBUT_REPORT,
+   son double dans le commun est entièrement recalculé d'ici : seuls le montant et la date y sont copiés. */
+const stable = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+export const membreDe = (commun, uid) => commun?.reglages[`membre-${uid}`];
+const actif = f => f && f.actif !== false;
+const estVirement = f => actif(f) && f.type === 'D' && f.categorie === VIREMENT;
+export function miroir(perso, commun, uid) {
+  const m = membreDe(commun, uid);
+  if (!m) return [];
+  // Tant que la personne n'a pas dit quel versement du fichier est le sien, aucun double : il serait compté deux fois.
+  const attend = aRelier(commun, uid).length > 0;
+  const voulu = { lignes: {}, modeles: {} }, double = id => idDouble(uid, id), libelle = m.versement;
+  const copie = f => ({ libelle, type: 'R', montant: f?.montant ?? null, categorie: '', ordre: 0, ...(f?.reel ? { reel: true } : {}), ...(estVirement(f) ? {} : { montant: null, actif: false }) });
+  for (const [id, mod] of attend ? [] : Object.entries(perso.modeles)) {
+    const versions = { [DEBUT_REPORT]: copie(ficheFixe({ versions: mod.versions }, DEBUT_REPORT)) }, mois = {};
+    for (const [k, f] of Object.entries(mod.versions || {})) if (k > DEBUT_REPORT) versions[k] = copie(f);
+    for (const [k, f] of Object.entries(mod.mois || {})) if (k >= DEBUT_REPORT) mois[k] = copie(f);
+    if ([...Object.values(versions), ...Object.values(mois)].some(actif)) voulu.modeles[double(id)] = { tickets: !!mod.tickets, versions, mois, lien: uid, par: uid };
+  }
+  for (const [id, l] of attend ? [] : Object.entries(perso.lignes)) if (l.mois >= DEBUT_REPORT && l.type === 'D' && l.categorie === VIREMENT && !l.remb) {
+    const modele = l.modele && voulu.modeles[double(l.modele)] ? double(l.modele) : '';
+    voulu.lignes[double(id)] = { mois: l.mois, date: l.date || '', type: 'R', libelle, montant: l.montant, categorie: '', ordre: l.ordre ?? 0, lien: uid, par: uid, ...(modele ? { modele } : {}) };
+  }
+  const ops = [];
+  for (const p of ['lignes', 'modeles']) {
+    for (const [id, v] of Object.entries(voulu[p])) if (stable(commun[p][id]) !== stable(v)) ops.push({ esp: 'commun', doc: [p, id], valeur: v });
+    for (const [id, v] of Object.entries(commun[p])) if (v.lien === uid && !voulu[p][id]) ops.push({ esp: 'commun', doc: [p, id], valeur: null });
+  }
+  return ops;
+}
+// L'identifiant du double ne laisse pas lire celui de la ligne perso, qui peut contenir un libellé.
+const idDouble = (uid, id) => `vers-${uid}-${empreinte(id)}`;
+export const sourceDe = (perso, partie, id, uid) => Object.keys(perso[partie]).find(k => idDouble(uid, k) === id);
+// Les revenus fixes du commun encore reliés à personne : l'un d'eux est peut-être mon virement.
+export function aRelier(commun, uid) {
+  const m = membreDe(commun, uid);
+  if (m && (m.ancien || m.aucun)) return [];
+  return Object.entries(commun.modeles).filter(([, mod]) => !mod.lien).map(([id, mod]) => ({ id, ...ficheFixe(mod, DEBUT_REPORT) })).filter(f => f.type === 'R' && f.montant);
+}
+export const virementPerso = perso => Object.values(perso.modeles).map(mod => ficheFixe(mod, DEBUT_REPORT)).find(estVirement) || null;
+// Se présenter, et dire quel versement du fichier est le sien : il est alors remplacé, à partir de DEBUT_REPORT, par le virement des comptes perso.
+export function relier(perso, commun, uid, prenom, ancien, aucun) {
+  const avant = membreDe(commun, uid) || {}, f = ancien && ficheFixe(commun.modeles[ancien], DEBUT_REPORT), garde = ancien || avant.ancien || '';
+  const ops = [{ esp: 'commun', doc: ['reglages', `membre-${uid}`], valeur: { prenom, ancien: garde, aucun: !!(aucun || avant.aucun), versement: f ? f.libelle.trim() : avant.versement || `Virement ${prenom}` } }];
+  if (!f) return ops;
+  const mod = commun.modeles[ancien];
+  ops.push({ esp: 'commun', doc: ['modeles', ancien], valeur: changerFixe(mod, DEBUT_REPORT, { ...f, actif: false }, true) });
+  if (!virementPerso(perso)) {
+    const versD = x => ({ libelle: 'Virement compte commun', type: 'D', montant: x.montant ?? null, categorie: VIREMENT, ordre: 1, ...(actif(x) ? {} : { actif: false }) }), versions = { [DEBUT_REPORT]: versD(ficheFixe({ versions: mod.versions }, DEBUT_REPORT) || f) }, mois = {};
+    for (const [k, x] of Object.entries(mod.versions || {})) if (k > DEBUT_REPORT) versions[k] = versD(x);
+    for (const [k, x] of Object.entries(mod.mois || {})) if (k >= DEBUT_REPORT) mois[k] = versD(x);
+    ops.push({ esp: 'perso', doc: ['modeles', 'virement-commun'], valeur: { tickets: false, versions, mois } });
+  }
+  return ops;
+}
+export function versements(commun, mois) {
+  const { fixes, transactions } = detailMois(commun, mois), l = [...fixes, ...transactions];
+  return Object.entries(commun.reglages).filter(([k]) => k.startsWith('membre-')).map(([k, m]) => { const uid = k.slice(7); return { uid, prenom: m.prenom, montant: l.reduce((s, x) => s + (x.type === 'R' && (x.lien === uid || commun.modeles[x.id]?.lien === uid || (m.ancien && x.id === m.ancien)) ? x.montant : 0), 0) }; }).sort((a, b) => a.prenom.localeCompare(b.prenom));
+}
+// Dépense commune payée avec sa carte puis remboursée : une ligne dans le commun, une dépense et un remboursement dans ses comptes. v null = tout retirer.
+export function rembourse(id, v, uid, catsPerso) {
+  const l = v && { mois: v.mois, date: v.date, libelle: v.libelle, montant: v.montant, ordre: v.ordre, remb: true };
+  const cat = v && (catsPerso.some(c => c.id === v.categorie) ? v.categorie : catsPerso.some(c => c.id === 'autres') ? 'autres' : '');
+  return [
+    { esp: 'commun', doc: ['lignes', id], valeur: v && { ...l, type: 'D', categorie: v.categorie, par: uid, ...(v.modele ? { modele: v.modele } : {}) } },
+    { esp: 'perso', doc: ['lignes', id + '-d'], valeur: v && { ...l, type: 'D', categorie: cat } },
+    { esp: 'perso', doc: ['lignes', id + '-r'], valeur: v && { ...l, type: 'R', categorie: '', libelle: `Remboursement ${v.libelle}` } },
+  ];
+}
+// Classement proposé pour les anciennes lignes du commun, qui n'avaient pas de catégorie. Le premier mot reconnu gagne.
+const MOTS = [['chat', /litiere|\bchats?\b|croquette|veterinaire|\bveto\b/], ['loyer', /loyer|charges locatives/], ['energie-internet', /electricite|\bedf\b|\bgaz\b|engie|internet|\bbox\b|orange|\bsfr\b|\bfree\b|bouygues|\beau\b/],
+  ['sorties-resto', /sushi|resto|restaurant|starbucks|mc ?do|burger|pizza|cinema|uber ?eats|marchee? de noel|\bbar\b/], ['transport', /\buber\b|taxi|train|sncf|tram|essence|parking/],
+  ['maison', /action|ikea|b&m|clim|sapin|menager|lessive|noel|papier|thermometre|leroy|meuble|ampoule/], ['courses', /course|viande|steak|\boeufs?\b|marchee?|intermarche|carr?e?four|leclerc|lidl|auchan|monoprix|boulang/]];
+export const classer = libelle => { const n = normaliser(libelle).replace(/œ/g, 'oe'); return MOTS.find(([, r]) => r.test(n))?.[0] || 'autres'; };
+export function aClasser(commun) {
+  const g = new Map(), ajouter = (nom, id, partie, montant) => { const k = normaliser(nom), v = g.get(k) || { nom: nom.trim(), propose: classer(nom), lignes: [], modeles: [], montant: 0 }; if (!v[partie].includes(id)) v[partie].push(id); v.montant += montant || 0; g.set(k, v); };
+  for (const [id, l] of Object.entries(commun.lignes)) if (l.type === 'D' && !l.categorie && !l.classe) ajouter(l.libelle, id, 'lignes', l.montant);
+  for (const [id, m] of Object.entries(commun.modeles)) { const f = [...Object.values(m.mois || {}), ...Object.values(m.versions || {})]; if (!m.classe && f.some(x => x.type === 'D' && !x.categorie && actif(x))) ajouter(f.find(x => x.libelle).libelle, id, 'modeles', 0); }
+  return [...g.values()].sort((a, b) => (b.modeles.length - a.modeles.length) || a.nom.localeCompare(b.nom));
+}
+export function classement(commun, choix) {
+  const ops = [], fiches = (o, c) => Object.fromEntries(Object.entries(o || {}).map(([k, f]) => [k, { ...f, categorie: f.categorie || c }]));
+  for (const { groupe, categorie } of choix) {
+    for (const id of groupe.lignes) ops.push({ esp: 'commun', doc: ['lignes', id], valeur: { ...commun.lignes[id], categorie, classe: true } });
+    for (const id of groupe.modeles) { const m = commun.modeles[id]; ops.push({ esp: 'commun', doc: ['modeles', id], valeur: { ...m, classe: true, mois: fiches(m.mois, categorie), versions: fiches(m.versions, categorie) } }); }
+  }
+  return ops;
 }

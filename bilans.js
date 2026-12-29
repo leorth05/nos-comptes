@@ -25,6 +25,7 @@ export function creerBilans(a) {
 
   function afficher(vue) {
     const neuf = volets.parentNode !== vue;
+    onglets.lastChild.textContent = volets.lastChild.ariaLabel = a.commun ? 'Solde' : 'Patrimoine';
     if (neuf) { vue.replaceChildren(entete, onglets, volets); choisi = null; annee = C.debutAnnee(a.courant); }
     dessinerEntete(); remplir();
     if (neuf) { [...volets.children].forEach(p => { p.scrollTop = 0; }); placer(); }
@@ -43,7 +44,7 @@ export function creerBilans(a) {
     } else if (onglet === 1) {
       const m = a.mois, va = n => () => { a.mois = C.decaler(m, n); };
       entete.replaceChildren(fleche('Mois précédent', GAUCHE, a.moisPossible(C.decaler(m, -1)), va(-1)), titre(C.nomMois(m), statut(a.prevu(m), a.prevu(m) ? 'Prévisionnel' : m === a.courant ? 'Réel · en cours' : 'Réel')), fleche('Mois suivant', DROITE, a.moisPossible(C.decaler(m, 1)), va(1)));
-    } else entete.replaceChildren(titre('Patrimoine', statut(false, 'Un relevé par mois')));
+    } else entete.replaceChildren(titre(a.commun ? 'Solde commun' : 'Patrimoine', statut(false, 'Un relevé par mois')));
     if (garde) entete.querySelector(`[aria-label="${garde}"]`)?.focus();
   }
 
@@ -88,7 +89,7 @@ export function creerBilans(a) {
   function voirBudgets() {
     const m = a.mois, futur = a.prevu(m), l = C.budgetsMois(a.data, m, a.cats()), suivis = l.filter(b => b.budget != null), autres = l.filter(b => b.budget == null && b.depense);
     const budget = suivis.reduce((s, b) => s + b.budget, 0), depense = suivis.reduce((s, b) => s + b.depense, 0), reste = budget - depense, trop = suivis.filter(b => b.depasse);
-    if (!suivis.length) return [h('div', { className: 'carte' }, h('p', {}, "Tu n'as pas encore de budget."), h('button', { className: 'principal', onclick: feuilleCategories }, 'Fixer mes budgets')), autres.length > 0 && listeAutres(autres, m)];
+    if (!suivis.length) return [h('div', { className: 'carte' }, h('p', {}, a.commun ? "Vous n'avez pas encore de budget commun." : "Tu n'as pas encore de budget."), h('button', { className: 'principal', onclick: feuilleCategories }, a.commun ? 'Fixer nos budgets' : 'Fixer mes budgets')), autres.length > 0 && listeAutres(autres, m)];
     return [
       h('div', { className: `hero ${futur ? 'futur' : reste < 0 ? 'rouge' : 'vert'}` },
         h('p', { className: 'sur' }, reste < 0 ? 'Dépassement des budgets' : futur ? 'Restera dans les budgets' : 'Reste dans les budgets'), h('p', { className: 'grand' }, C.euros(Math.abs(reste))),
@@ -153,7 +154,7 @@ export function creerBilans(a) {
   }
 
   /* ---------- Patrimoine ---------- */
-  const comptes = () => a.data.reglages.patrimoine?.comptes || C.COMPTES;
+  const comptes = () => a.data.reglages.patrimoine?.comptes || (a.commun ? C.COMPTES_COMMUN : C.COMPTES);
   function voirPatrimoine() {
     const p = C.patrimoine(a.data), d = p.at(-1), rempli = p.some(x => x.mois === a.courant), parMois = Object.fromEntries(p.map(x => [x.mois, x]));
     const remplirCourant = h('button', { className: rempli ? 'second' : 'principal', onclick: () => feuilleSoldes(a.courant) }, `${rempli ? 'Modifier' : 'Remplir'} ${bas(a.courant)}`);
@@ -219,7 +220,7 @@ export function creerBilans(a) {
         : h('button', { type: 'button', className: 'carre', 'aria-label': `Supprimer ${c.nom || 'ce compte'}`, onclick() { l.splice(l.indexOf(c), 1); dessiner(); } }, icone(CROIX)));
     }));
     dessiner();
-    a.ouvrirFeuille('Comptes du patrimoine', [h('p', { className: 'aide' }, 'Juste un nom, jamais de numéro de compte. Un compte « Fermé » garde ses anciens soldes mais n’est plus demandé.'), zone,
+    a.ouvrirFeuille(a.commun ? 'Comptes communs' : 'Comptes du patrimoine', [h('p', { className: 'aide' }, 'Juste un nom, jamais de numéro de compte. Un compte « Fermé » garde ses anciens soldes mais n’est plus demandé.'), zone,
       h('button', { type: 'button', className: 'second', onclick() { l.push({ nom: '' }); dessiner(); l.at(-1).champ.focus(); } }, 'Ajouter un compte')],
     [a.erreur(), h('button', { className: 'principal' }, 'Enregistrer')], () => {
       const liste = [], vus = new Set();
