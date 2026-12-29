@@ -60,7 +60,7 @@ export function creerBilans(a) {
       h('div', { className: `hero ${futur ? 'futur' : b.bilan < 0 ? 'rouge' : 'vert'}` },
         h('p', { className: 'sur' }, futur ? "Bilan net prévu sur l'année" : "Bilan net de l'année"), h('p', { className: 'grand' }, C.euros(b.bilan)),
         futur && entame && h('div', { className: 'reports' }, h('p', {}, h('span', {}, 'Réel à ce jour'), h('b', {}, C.euros(b.reel.bilan))), h('p', {}, h('span', {}, 'Mois à venir, prévus'), h('b', {}, C.euros(b.prevu.bilan))))),
-      h('div', { className: 'tuiles' }, tuile('entre', 'M17 7L7 17M7 9v8h8', 'Revenus', b.revenus), tuile('sort', 'M7 17L17 7M9 7h8v8', 'Dépenses', b.depenses)),
+      h('div', { className: 'tuiles' }, tuile('entre', 'M7 17L17 7M9 7h8v8', 'Revenus', b.revenus), tuile('sort', 'M17 7L7 17M7 9v8h8', 'Dépenses', b.depenses)),
       section('Mois par mois', null, h('div', { className: 'carte' },
         h('div', { className: 'lu', 'aria-live': 'polite' }, h('b', {}, C.nomMois(c.mois)), h('button', { className: 'lien', onclick: () => a.voirMois(c.mois) }, 'Ouvrir'),
           c.vide ? h('span', {}, 'Rien de saisi') : [h('span', {}, `Revenus${c.prevu ? ' prévus' : ''}`), h('b', { className: 'montant' }, C.euros(c.revenus)), h('span', {}, `Dépenses${c.prevu ? ' prévues' : ''}`), h('b', { className: 'montant' }, C.euros(c.depenses)), h('span', {}, 'Bilan net'), h('b', { className: `montant ${c.bilan < 0 ? 'neg' : 'pos'}` }, C.euros(c.bilan))]),
