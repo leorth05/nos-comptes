@@ -190,9 +190,9 @@ export function pourExport(data, courant, reportDe, prenom) {
   const soldes = Object.keys(data.soldes).sort(), comptes = data.reglages.patrimoine?.comptes || COMPTES;
   if (!mois.size && !soldes.length) return null;
   if (!mois.size) mois.add(courant);
-  const fin = [...mois, courant].sort().at(-1), fiscale = decaler(fin, (18 - Number(fin.slice(5))) % 12);
+  const fin = [...mois, courant].sort().at(-1), dernier = `${fin.slice(0, 4)}-12`;
   const resume = [['Mois', 'Statut', 'Revenus', 'Dépenses', 'Bilan net', "Report du mois d'avant", 'Bilan + report']], lignes = [['Mois', 'Date', 'Partie', 'Libellé', 'Type', 'Montant', 'Catégorie', ...(prenom ? ['Ajouté par'] : [])]], ids = Object.keys(noms), cats = [['Mois', ...ids.map(i => noms[i]), 'Épargne / sans catégorie'], ['Budget par mois', ...(data.reglages.categories?.liste || CATEGORIES).map(c => c.budget == null ? '' : { c: c.budget })]];
-  for (let m = [...mois].sort()[0]; m <= fiscale; m = decaler(m, 1)) {
+  for (let m = [...mois].sort()[0]; m <= dernier; m = decaler(m, 1)) {
     const t = totauxMois(data, m), r = reportDe(data, m), d = detailMois(data, m);
     resume.push([nomMois(m), m > courant ? 'Prévisionnel' : 'Réel', { c: t.revenus }, { c: t.depenses }, { c: t.bilan }, r == null ? '' : { c: r }, { c: t.bilan + (r || 0) }]);
     cats.push([nomMois(m), ...[...ids, ''].map(i => ({ c: t.categories[i] || 0 }))]);

@@ -102,8 +102,8 @@ test('export : relu à l’identique', () => {
   assert.ok(Object.values(x.Lignes).some(c => c.v === 'A&B <"é">'));
 });
 
-test('année de juillet à juin : réel et prévu séparés, report jamais compté', () => {
-  assert.equal(C.debutAnnee('2027-06'), '2026-07'); assert.equal(C.debutAnnee('2026-07'), '2026-07');
+test('année de janvier à décembre : réel et prévu séparés, report jamais compté', () => {
+  assert.equal(C.debutAnnee('2027-06'), '2027-01'); assert.equal(C.debutAnnee('2026-12'), '2026-01');
   const d = { lignes: { a: { mois: '2026-12', type: 'R', libelle: 'Vente', montant: 501, categorie: '' }, b: { mois: '2027-01', type: 'D', libelle: 'X', montant: 200, categorie: 'courses' } }, modeles: { s: { mois: {}, versions: { '2026-12': { libelle: 'Salaire', type: 'R', montant: 1000 } } } }, reglages: {}, soldes: {} };
   const b = C.bilanAnnee(d, '2026-07', '2026-12');
   assert.equal(b.revenus, 7501); assert.equal(b.depenses, 200); assert.equal(b.bilan, 7301); assert.equal(b.reel.bilan, 1501); assert.equal(b.prevu.bilan, 5800);

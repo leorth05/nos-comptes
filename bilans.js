@@ -1,4 +1,4 @@
-// L'écran « Dashboard » : année de juillet à juin, budgets du mois, patrimoine. a = accès à l'appli (données, mois affiché, feuilles).
+// L'écran « Dashboard » : année de janvier à décembre, budgets du mois, patrimoine. a = accès à l'appli (données, mois affiché, feuilles).
 import * as C from './calculs.js';
 import { h, icone, pastille, CROIX } from './dom.js';
 
@@ -40,7 +40,7 @@ export function creerBilans(a) {
     const statut = (futur, texte) => h('p', { className: `statut ${futur ? 'futur' : 'reel'}` }, texte);
     if (onglet === 0) {
       const fin = C.decaler(annee, 11), va = n => () => { annee = C.decaler(annee, n); choisi = null; };
-      entete.replaceChildren(fleche('Année précédente', GAUCHE, a.moisPossible(C.decaler(annee, -12)), va(-12)), titre(`${annee.slice(0, 4)} – ${fin.slice(0, 4)}`, statut(annee > a.courant, annee > a.courant ? 'Prévisionnel' : fin < a.courant ? 'Année terminée' : 'Juillet à juin · en cours')), fleche('Année suivante', DROITE, a.moisPossible(C.decaler(annee, 23)), va(12)));
+      entete.replaceChildren(fleche('Année précédente', GAUCHE, a.moisPossible(C.decaler(annee, -12)), va(-12)), titre(annee.slice(0, 4), statut(annee > a.courant, annee > a.courant ? 'Prévisionnel' : fin < a.courant ? 'Année terminée' : 'Janvier à décembre · en cours')), fleche('Année suivante', DROITE, a.moisPossible(C.decaler(annee, 23)), va(12)));
     } else if (onglet === 1) {
       const m = a.mois, va = n => () => { a.mois = C.decaler(m, n); };
       entete.replaceChildren(fleche('Mois précédent', GAUCHE, a.moisPossible(C.decaler(m, -1)), va(-1)), titre(C.nomMois(m), statut(a.prevu(m), a.prevu(m) ? 'Prévisionnel' : m === a.courant ? 'Réel · en cours' : 'Réel')), fleche('Mois suivant', DROITE, a.moisPossible(C.decaler(m, 1)), va(1)));
@@ -51,7 +51,8 @@ export function creerBilans(a) {
   /* ---------- Année ---------- */
   function voirAnnee() {
     const b = C.bilanAnnee(a.data, annee, a.courant), futur = b.mois.some(m => m.prevu), entame = b.mois.some(m => !m.prevu);
-    choisi ??= b.mois.some(m => m.mois === a.courant) ? a.courant : annee;
+    // Année passée : on ouvre sur son dernier mois rempli.
+    choisi ??= b.mois.some(m => m.mois === a.courant) ? a.courant : annee > a.courant ? annee : (b.mois.findLast(m => !m.vide) || b.mois[11]).mois;
     const max = echelle(Math.max(...b.mois.map(m => Math.max(m.revenus, m.depenses)), 1)), haut = c => `height:${c > 0 ? Math.max(1, c * 100 / max) : 0}%`;
     const c = b.mois.find(m => m.mois === choisi) || b.mois[0], budget = Object.fromEntries(a.cats().map(x => [x.id, x.budget]));
     const parts = Object.entries(b.categories).filter(([, v]) => v).sort((x, y) => y[1] - x[1]), noms = Object.fromEntries(a.cats().map(x => [x.id, x.nom]));

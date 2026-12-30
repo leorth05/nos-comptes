@@ -104,8 +104,8 @@ export function reportDe(data, mois) {
   return report;
 }
 
-/* ---------- Année (de juillet à juin), budgets, patrimoine ---------- */
-export const debutAnnee = m => `${Number(m.slice(0, 4)) - (m.slice(5) < '07' ? 1 : 0)}-07`;
+/* ---------- Année (de janvier à décembre), budgets, patrimoine ---------- */
+export const debutAnnee = m => `${m.slice(0, 4)}-01`;
 export function bilanAnnee(data, debut, courant) {
   const mois = Array.from({ length: 12 }, (_, i) => decaler(debut, i)).map(m => {
     const { fixes, transactions } = detailMois(data, m);
