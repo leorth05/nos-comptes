@@ -100,17 +100,19 @@ function pageMois(mois) {
   const partie = (titre, type, total) => h('section', {}, h('h2', {}, titre, h('span', { className: type === 'R' ? 'recu' : 'paye' }, C.euros(total))),
     h('ul', { className: 'liste' }, fixes.filter(f => f.type === type).map(f => ligneFixe(f, mois)),
       h('li', {}, h('button', { className: 'ligne ajout', onclick: () => feuilleFixe(null, mois, type) }, h('i', { className: 'pastille' }, icone(PLUS)), h('span', {}, type === 'R' ? 'Ajouter un revenu fixe' : 'Ajouter une dépense fixe')))));
+  // Ce qui reste vraiment : le mois et ce qui vient des mois d'avant. Sans report (avant janvier 2027), c'est le bilan du mois.
+  const reste = t.bilan + (report ?? 0);
   const part = t.revenus ? Math.min(100, Math.round(t.depenses * 100 / t.revenus)) : t.depenses ? 100 : 0;
   return [
     h('div', { className: 'resume' },
-      h('div', { className: `hero ${prevu(mois) ? 'futur' : t.bilan < 0 ? 'rouge' : 'vert'}` },
-        h('p', { className: 'sur' }, prevu(mois) ? 'Bilan net prévu' : 'Bilan net'),
-        h('p', { className: 'grand' }, C.euros(t.bilan)),
+      h('div', { className: `hero ${prevu(mois) ? 'futur' : reste < 0 ? 'rouge' : 'vert'}` },
+        h('p', { className: 'sur' }, report != null ? (prevu(mois) ? 'Reste prévu, report compris' : 'Reste, report compris') : prevu(mois) ? 'Bilan net prévu' : 'Bilan net'),
+        h('p', { className: 'grand' }, C.euros(reste)),
         h('div', { className: 'jauge', 'aria-hidden': 'true' }, h('i', { style: `width:${part}%` })),
         h('p', { className: 'sous' }, t.revenus ? `${Math.round(t.depenses * 100 / t.revenus)} % des revenus ${prevu(mois) ? 'à dépenser' : 'dépensés'}` : 'Aucun revenu ce mois-ci'),
         report != null && h('div', { className: 'reports' },
-          h('p', { className: 'report' }, h('span', {}, "Report du mois d'avant"), h('b', {}, C.euros(report))),
-          h('p', { className: 'reste' }, h('span', {}, 'Reste avec le report'), h('b', {}, C.euros(t.bilan + report))))),
+          h('p', { className: 'bilan' }, h('span', {}, prevu(mois) ? 'Bilan prévu du mois seul' : 'Bilan du mois seul'), h('b', {}, C.euros(t.bilan))),
+          h('p', { className: 'report' }, h('span', {}, "Report du mois d'avant"), h('b', {}, C.euros(report, report > 0 ? '+' : ''))))),
       h('div', { className: 'tuiles' },
         h('p', { className: 'tuile entre' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
         h('p', { className: 'tuile sort' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
