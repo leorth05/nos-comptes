@@ -83,6 +83,8 @@ const bilans = creerBilans({
 });
 const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); $('vue').scrollTop = 0; };
 const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+// Jours d'arrivée : chacun les active pour soi, dans son propre compte. Sans ça, rien n'en est montré, même dans le commun.
+const avecJours = () => !!tout.perso?.reglages.jours?.actif;
 const jourLong = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
 const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'recu' : x.montant ? 'paye' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
 
@@ -91,7 +93,7 @@ function ligneTransaction(l, enPlus = '', ticket = false) {
   return h('li', {}, h('button', { className: `ligne${ticket ? ' ticket' : ''}`, 'data-id': l.id, onclick: () => feuilleLigne(l) }, !ticket && pastille(l), h('span', {}, l.libelle, infos && h('small', {}, infos)), montantDe(l)));
 }
 function ligneFixe(x, m) {
-  const n = x.tickets.length, le = m >= courant && C.dateFixe(m, x), infos = [nomCat(x.categorie), le && `${le <= aujourdhui ? '' : x.type === 'R' ? 'attendu ' : 'prévu '}le ${jourLong(le)}`, espace === 'commun' && prenom(data.modeles[x.id]?.par),
+  const n = x.tickets.length, le = avecJours() && m >= courant && C.dateFixe(m, x), infos = [nomCat(x.categorie), le && `${le <= aujourdhui ? '' : x.type === 'R' ? 'attendu ' : 'prévu '}le ${jourLong(le)}`, espace === 'commun' && prenom(data.modeles[x.id]?.par),
     n ? `${n} ticket${n > 1 ? 's' : ''}${x.reel ? `, en plus de ${C.euros(x.prevu || 0)}` : x.prevu != null ? `, prévu ${C.euros(x.prevu)}` : ''}` : x.avecTickets && !x.reel && x.prevu != null && 'montant prévu'].filter(Boolean).join(' · ');
   return [h('li', {}, h('button', { className: 'ligne', 'data-id': x.id, onclick: () => feuilleFixe(x.id, m, x.type) }, pastille(x), h('span', {}, x.libelle, infos && h('small', {}, infos)), x.vide ? h('span', { className: 'montant' }, 'vide') : montantDe(x))),
     ...x.tickets.map(t => ligneTransaction(t, '', true))];
@@ -117,7 +119,7 @@ function pageMois(mois) {
       h('div', { className: 'tuiles' },
         h('p', { className: 'tuile entre' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
         h('p', { className: 'tuile sort' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
-    mois === courant && carteAttente(), espace === 'commun' && cartesCommun(mois), bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
+    avecJours() && mois === courant && carteAttente(), espace === 'commun' && cartesCommun(mois), bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
       transactions.length > 0 && h('p', { className: 'soustotal' }, h('span', {}, 'Revenus ', h('b', { className: 'recu' }, C.euros(t.revenusPonctuels, t.revenusPonctuels ? '+' : ''))), h('span', {}, 'Dépenses ', h('b', { className: 'paye' }, C.euros(0 - t.depensesVariables || 0)))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
@@ -252,8 +254,9 @@ function voirReglages() {
   return [h('h1', {}, 'Réglages'),
     h('ul', { className: 'liste simple' }, bouton('Chercher une ligne', 'Libellé, catégorie ou montant', () => aller('recherche')), bouton('Importer un fichier Excel', 'Perso ou commun, reconnu tout seul', choisirFichier)),
     partie('Mes comptes', ...reglagesDe('perso')), commun && partie('Compte commun', ...reglagesDe('commun')),
-    partie('Appli', bouton('Couleurs', themeDe(tout.perso.reglages).nom, feuilleCouleurs), bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))].filter(Boolean);
+    partie('Appli', bouton('Couleurs', themeDe(tout.perso.reglages).nom, feuilleCouleurs), bouton("Jours d'arrivée", avecJours() ? 'Activés, seulement pour toi' : 'Désactivés', changerJours), bouton('Se déconnecter', 'Efface aussi la copie gardée sur ce téléphone', sortir))].filter(Boolean);
 }
+const changerJours = () => { const actif = !avecJours(); ecrire([{ esp: 'perso', doc: ['reglages', 'jours'], valeur: { actif } }], actif ? "Jours d'arrivée activés." : "Jours d'arrivée désactivés."); };
 // Chacun choisit ses couleurs : le choix est rangé dans son propre compte.
 function feuilleCouleurs() {
   const actuel = themeDe(tout.perso.reglages).id;
@@ -403,8 +406,8 @@ function feuilleFixe(id, m, type) {
     : [h('button', { className: 'principal', value: 'un' }, 'Ce mois seulement'), h('button', { className: 'principal', value: 'suite' }, 'Ce mois et les suivants')];
   ouvrirFeuille(f ? 'Ligne fixe' : type === 'R' ? 'Nouveau revenu fixe' : 'Nouvelle dépense fixe', [
     h('p', { className: 'aide' }, C.nomMois(m)), montant, erreur(), h('label', { htmlFor: 's-libelle' }, 'Libellé'), libelle,
-    h('label', { htmlFor: 's-jour' }, type === 'R' ? 'Jour où il arrive (facultatif)' : 'Jour où elle est prélevée (facultatif)'), jour,
-    h('p', { className: 'aide' }, type === 'R' ? "Avant ce jour, l'appli ne le compte pas dans ce que tu peux dépenser. Si ça varie, mets le jour le plus tardif." : 'De 1 à 31. Sans jour, elle est comptée comme déjà payée.'),
+    avecJours() && [h('label', { htmlFor: 's-jour' }, type === 'R' ? 'Jour où il arrive (facultatif)' : 'Jour où elle est prélevée (facultatif)'), jour,
+    h('p', { className: 'aide' }, type === 'R' ? "Avant ce jour, l'appli ne le compte pas dans ce que tu peux dépenser. Si ça varie, mets le jour le plus tardif." : 'De 1 à 31. Sans jour, elle est comptée comme déjà payée.')],
     type === 'D' && [h('label', {}, 'Catégorie'), choixCat, h('label', { className: 'bascule' }, tickets, "J'y ajoute des tickets (comme l'essence)"), h('p', { className: 'aide' }, 'Le montant est alors une prévision, remplacée par le total des tickets dès le premier.')],
     f && h('div', {}, h('button', { type: 'button', className: 'second danger', onclick: () => retirer(false) }, `Retirer de ${nom} seulement`), !passe && h('button', { type: 'button', className: 'second danger', onclick: () => retirer(true) }, 'Retirer de ce mois et des suivants'))],
   boutons, bouton => {
