@@ -169,3 +169,4 @@ summary{min-height:54px;display:flex;align-items:center;justify-content:space-be
 .aide+.liste{margin-top:14px}.corps .deux{margin:4px 0 12px}.rembourse{margin-top:12px}.corps .rembourse+.aide{margin-top:6px}
 .classe{grid-template-columns:1fr minmax(0,188px)}.classe select{padding:10px 12px;font-size:16px;text-overflow:ellipsis}
 @media (max-width:350px){nav{gap:2px;padding:6px}nav button{font-size:10px}nav #ajouter{flex-basis:54px;height:54px}}
+.attente{margin-top:10px;padding:10px 16px}.attente .sommes{padding:5px 0;min-height:0}.attente .aide{margin-top:4px}.attente .gros{font-size:22px;letter-spacing:-.02em}

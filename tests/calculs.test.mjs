@@ -180,3 +180,17 @@ test('commun : le classement ne change aucun montant', () => {
   const t = C.totauxMois(c, '2026-12'); c = I.appliquer(c, C.classement(c, g.map(x => ({ groupe: x, categorie: x.propose }))));
   assert.deepEqual(C.aClasser(c), []); assert.equal(C.totauxMois(c, '2026-12').depenses, t.depenses); assert.deepEqual(C.totauxMois(c, '2026-12').categories, { loyer: 49900, 'sorties-resto': 1500 });
 });
+test('jour d’arrivée : rien de compté avant, jamais sous zéro d’ici la fin du mois', () => {
+  const v = (libelle, type, montant, jour) => ({ mois: {}, versions: { '2027-01': { libelle, type, montant, categorie: '', ...(jour ? { jour } : {}) } } });
+  const d = { ...neuf(), modeles: { papa: v('Papa', 'R', 21000, 4), maman: v('Maman', 'R', 4500, 16), loyer: v('Loyer', 'D', 10000, 10), tel: v('Tel', 'D', 1000), paie: v('Paie', 'R', 30000) } };
+  assert.equal(C.totauxMois(d, '2027-01').bilan, 44500);
+  // Le 2 : paie 300 moins téléphone 10. Le loyer du 10 est couvert par papa le 4.
+  assert.equal(C.disponible(d, '2027-01', '2027-01-02').montant, 29000); assert.deepEqual(C.disponible(d, '2027-01', '2027-01-02').attendus.map(f => f.libelle), ['Papa', 'Maman']);
+  // Le 4 : papa est là, mais le loyer est réservé.
+  assert.equal(C.disponible(d, '2027-01', '2027-01-04').montant, 40000); assert.equal(C.disponible(d, '2027-01', '2027-01-18'), null);
+  // Loyer avant papa : il faut le garder dès maintenant.
+  d.modeles.loyer = v('Loyer', 'D', 40000, 3); assert.equal(C.disponible(d, '2027-01', '2027-01-02').montant, -11000);
+  // Samedi 16 janvier 2027 : repoussé au lundi 18. Une dépense ne l'est pas. Mois courts : dernier jour.
+  assert.equal(C.dateFixe('2027-01', { jour: 16, type: 'R' }), '2027-01-18'); assert.equal(C.dateFixe('2027-01', { jour: 17, type: 'R' }), '2027-01-18'); assert.equal(C.dateFixe('2027-01', { jour: 16, type: 'D' }), '2027-01-16');
+  assert.equal(C.dateFixe('2027-02', { jour: 31, type: 'D' }), '2027-02-28'); assert.equal(C.dateFixe('2027-02', { type: 'D' }), '');
+});

@@ -104,6 +104,27 @@ export function reportDe(data, mois) {
   return report;
 }
 
+/* ---------- Jour d'arrivée des lignes fixes ----------
+   fiche.jour = jour du mois, facultatif. Un revenu attendu un samedi ou un dimanche est repoussé au lundi : mieux vaut l'attendre trop que pas assez. */
+export function dateFixe(mois, f) {
+  if (!f.jour) return '';
+  const [a, m] = mois.split('-').map(Number), d = new Date(a, m - 1, Math.min(f.jour, new Date(a, m, 0).getDate()), 12);
+  if (f.type === 'R' && d.getDay() % 6 === 0) d.setDate(d.getDate() + (d.getDay() ? 2 : 1));
+  return jourIso(d);
+}
+// Ce qu'on peut dépenser aujourd'hui sans jamais passer sous zéro d'ici la fin du mois. null si aucun revenu n'est encore attendu.
+// Une ligne sans jour est comptée comme déjà passée.
+export function disponible(data, mois, aujourdhui) {
+  const avenir = detailMois(data, mois).fixes.filter(f => f.montant).map(f => ({ ...f, le: dateFixe(mois, f) })).filter(f => f.le > aujourdhui)
+    .sort((a, b) => a.le.localeCompare(b.le) || a.type.localeCompare(b.type)); // le même jour, la dépense passe d'abord
+  const attendus = avenir.filter(f => f.type === 'R');
+  if (!attendus.length) return null;
+  const effet = f => (f.type === 'R' ? f.montant : -f.montant), fin = totauxMois(data, mois).bilan + (reportDe(data, mois) ?? 0);
+  let solde = fin - avenir.reduce((s, f) => s + effet(f), 0), montant = solde;
+  for (const f of avenir) { solde += effet(f); montant = Math.min(montant, solde); }
+  return { montant, attendus };
+}
+
 /* ---------- Année (de janvier à décembre), budgets, patrimoine ---------- */
 export const debutAnnee = m => `${m.slice(0, 4)}-01`;
 export function bilanAnnee(data, debut, courant) {
@@ -197,7 +218,7 @@ export function miroir(perso, commun, uid) {
   // Tant que la personne n'a pas dit quel versement du fichier est le sien, aucun double : il serait compté deux fois.
   const attend = aRelier(commun, uid).length > 0;
   const voulu = { lignes: {}, modeles: {} }, double = id => idDouble(uid, id), libelle = m.versement;
-  const copie = f => ({ libelle, type: 'R', montant: f?.montant ?? null, categorie: '', ordre: 0, ...(f?.reel ? { reel: true } : {}), ...(estVirement(f) ? {} : { montant: null, actif: false }) });
+  const copie = f => ({ libelle, type: 'R', montant: f?.montant ?? null, categorie: '', ordre: 0, ...(f?.jour ? { jour: f.jour } : {}), ...(f?.reel ? { reel: true } : {}), ...(estVirement(f) ? {} : { montant: null, actif: false }) });
   for (const [id, mod] of attend ? [] : Object.entries(perso.modeles)) {
     const versions = { [DEBUT_REPORT]: copie(ficheFixe({ versions: mod.versions }, DEBUT_REPORT)) }, mois = {};
     for (const [k, f] of Object.entries(mod.versions || {})) if (k > DEBUT_REPORT) versions[k] = copie(f);

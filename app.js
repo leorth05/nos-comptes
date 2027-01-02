@@ -10,7 +10,7 @@ const $ = id => document.getElementById(id);
 // Deux espaces : « perso » (les comptes de la personne connectée) et « commun ». data = celui qu'on regarde.
 const tout = { perso: null, commun: null };
 let espace = 'perso', data = null, uid = null, vue = 'mois', texteCherche = '';
-let courant = C.moisDe(new Date()), mois = courant;
+let courant = C.moisDe(new Date()), mois = courant, aujourdhui = C.jourIso(new Date());
 const cats = (esp = espace) => tout[esp].reglages.categories?.liste || (esp === 'commun' ? C.CATEGORIES_COMMUN : C.CATEGORIES);
 const passer = esp => { espace = esp; data = tout[esp]; };
 const moi = () => C.membreDe(tout.commun, uid), prenom = u => C.membreDe(tout.commun, u)?.prenom || '';
@@ -83,6 +83,7 @@ const bilans = creerBilans({
 });
 const aller = v => { vue = v; if (v !== 'recherche') texteCherche = ''; $('vue').replaceChildren(); afficher(); $('vue').scrollTop = 0; };
 const jour = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const jourLong = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric' });
 const montantDe = x => h('span', { className: `montant ${x.type === 'R' ? 'recu' : x.montant ? 'paye' : ''}` }, x.type === 'R' ? C.euros(x.montant, '+') : C.euros(-x.montant));
 
 function ligneTransaction(l, enPlus = '', ticket = false) {
@@ -90,7 +91,7 @@ function ligneTransaction(l, enPlus = '', ticket = false) {
   return h('li', {}, h('button', { className: `ligne${ticket ? ' ticket' : ''}`, 'data-id': l.id, onclick: () => feuilleLigne(l) }, !ticket && pastille(l), h('span', {}, l.libelle, infos && h('small', {}, infos)), montantDe(l)));
 }
 function ligneFixe(x, m) {
-  const n = x.tickets.length, infos = [nomCat(x.categorie), espace === 'commun' && prenom(data.modeles[x.id]?.par),
+  const n = x.tickets.length, le = m >= courant && C.dateFixe(m, x), infos = [nomCat(x.categorie), le && `${le <= aujourdhui ? '' : x.type === 'R' ? 'attendu ' : 'prévu '}le ${jourLong(le)}`, espace === 'commun' && prenom(data.modeles[x.id]?.par),
     n ? `${n} ticket${n > 1 ? 's' : ''}${x.reel ? `, en plus de ${C.euros(x.prevu || 0)}` : x.prevu != null ? `, prévu ${C.euros(x.prevu)}` : ''}` : x.avecTickets && !x.reel && x.prevu != null && 'montant prévu'].filter(Boolean).join(' · ');
   return [h('li', {}, h('button', { className: 'ligne', 'data-id': x.id, onclick: () => feuilleFixe(x.id, m, x.type) }, pastille(x), h('span', {}, x.libelle, infos && h('small', {}, infos)), x.vide ? h('span', { className: 'montant' }, 'vide') : montantDe(x))),
     ...x.tickets.map(t => ligneTransaction(t, '', true))];
@@ -116,11 +117,19 @@ function pageMois(mois) {
       h('div', { className: 'tuiles' },
         h('p', { className: 'tuile entre' }, icone('M7 17L17 7M9 7h8v8'), h('span', {}, 'Revenus'), h('b', {}, C.euros(t.revenus))),
         h('p', { className: 'tuile sort' }, icone('M17 7L7 17M7 9v8h8'), h('span', {}, 'Dépenses'), h('b', {}, C.euros(t.depenses))))),
-    espace === 'commun' && cartesCommun(mois), bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
+    mois === courant && carteAttente(), espace === 'commun' && cartesCommun(mois), bilans.alerte(mois), partie('Revenus fixes', 'R', t.revenusFixes), partie('Dépenses fixes', 'D', t.depensesFixes),
     h('section', {}, h('h2', {}, 'Transactions', h('span', {}, String(transactions.length))),
       transactions.length > 0 && h('p', { className: 'soustotal' }, h('span', {}, 'Revenus ', h('b', { className: 'recu' }, C.euros(t.revenusPonctuels, t.revenusPonctuels ? '+' : ''))), h('span', {}, 'Dépenses ', h('b', { className: 'paye' }, C.euros(0 - t.depensesVariables || 0)))),
       h('ul', { className: 'liste' }, transactions.length ? transactions.map(l => ligneTransaction(l)) : h('li', { className: 'vide' }, 'Aucune transaction pour ce mois.'))),
   ];
+}
+// L'argent compté dans le mois mais pas encore arrivé.
+function carteAttente() {
+  const d = C.disponible(data, courant, aujourdhui);
+  return d && h('div', { className: 'carte attente' },
+    h('p', { className: 'sommes' }, h('span', {}, h('b', {}, d.montant < 0 ? "Il manque aujourd'hui" : "Dépensable aujourd'hui")), h('b', { className: `gros ${d.montant < 0 ? 'neg' : ''}` }, C.euros(Math.abs(d.montant)))),
+    h('p', { className: 'aide' }, "Pas encore arrivé :"),
+    d.attendus.map(f => h('p', { className: 'sommes' }, h('span', {}, `${f.libelle.trim()}, ${jourLong(f.le)}`), h('b', { className: 'recu' }, C.euros(f.montant, '+')))));
 }
 /* ---------- Compte commun ---------- */
 const carte = (titre, texte, bouton, action) => h('div', { className: 'carte info' }, h('p', {}, h('b', {}, titre)), h('p', {}, texte), bouton && h('button', { className: 'principal', onclick: action }, bouton));
@@ -384,6 +393,7 @@ function feuilleFixe(id, m, type) {
   let categorie = f?.categorie || '';
   const montant = champMontant(f?.montant); montant.className = type === 'R' ? 'recu' : 'paye';
   const libelle = h('input', { id: 's-libelle', autocomplete: 'off', placeholder: type === 'R' ? 'Ex. : Salaire' : 'Ex. : Assurance', value: f?.libelle || '' });
+  const jour = h('input', { id: 's-jour', inputMode: 'numeric', autocomplete: 'off', maxLength: 2, placeholder: 'Ex. : 5', value: f?.jour ? String(f.jour) : '' });
   const choixCat = h('div', { className: 'puces' }), tickets = h('input', { type: 'checkbox', checked: !!modele?.tickets });
   const dessiner = () => choixCat.replaceChildren(...[...cats(), { id: '', nom: C.SANS_CATEGORIE }].map(c => h('button', { type: 'button', className: 'puce', 'aria-pressed': String(categorie === c.id), onclick() { categorie = c.id; dessiner(); } }, point(c.id), c.nom)));
   dessiner();
@@ -393,6 +403,8 @@ function feuilleFixe(id, m, type) {
     : [h('button', { className: 'principal', value: 'un' }, 'Ce mois seulement'), h('button', { className: 'principal', value: 'suite' }, 'Ce mois et les suivants')];
   ouvrirFeuille(f ? 'Ligne fixe' : type === 'R' ? 'Nouveau revenu fixe' : 'Nouvelle dépense fixe', [
     h('p', { className: 'aide' }, C.nomMois(m)), montant, erreur(), h('label', { htmlFor: 's-libelle' }, 'Libellé'), libelle,
+    h('label', { htmlFor: 's-jour' }, type === 'R' ? 'Jour où il arrive (facultatif)' : 'Jour où elle est prélevée (facultatif)'), jour,
+    h('p', { className: 'aide' }, type === 'R' ? "Avant ce jour, l'appli ne le compte pas dans ce que tu peux dépenser. Si ça varie, mets le jour le plus tardif." : 'De 1 à 31. Sans jour, elle est comptée comme déjà payée.'),
     type === 'D' && [h('label', {}, 'Catégorie'), choixCat, h('label', { className: 'bascule' }, tickets, "J'y ajoute des tickets (comme l'essence)"), h('p', { className: 'aide' }, 'Le montant est alors une prévision, remplacée par le total des tickets dès le premier.')],
     f && h('div', {}, h('button', { type: 'button', className: 'second danger', onclick: () => retirer(false) }, `Retirer de ${nom} seulement`), !passe && h('button', { type: 'button', className: 'second danger', onclick: () => retirer(true) }, 'Retirer de ce mois et des suivants'))],
   boutons, bouton => {
@@ -400,7 +412,9 @@ function feuilleFixe(id, m, type) {
     if (c === null && !vide) return refuser('Montant illisible. Écris par exemple 12,50.', montant);
     if (vide && !f) return refuser('Écris un montant, par exemple 12,50.', montant);
     if (!l) return refuser('Écris un libellé.', libelle);
-    enregistrer({ libelle: l, type, montant: c, categorie: type === 'D' ? categorie : '', ordre: f?.ordre ?? Date.now() }, suite, suite ? `« ${l} » enregistré à partir de ${nom}.` : `« ${l} » enregistré pour ${nom}.`);
+    const j = jour.value.trim(), n = Number(j);
+    if (j && !(Number.isInteger(n) && n >= 1 && n <= 31)) return refuser('Le jour doit être entre 1 et 31.', jour);
+    enregistrer({ ...(j ? { jour: n } : {}), libelle: l, type, montant: c, categorie: type === 'D' ? categorie : '', ordre: f?.ordre ?? Date.now() }, suite, suite ? `« ${l} » enregistré à partir de ${nom}.` : `« ${l} » enregistré pour ${nom}.`);
   });
 }
 
@@ -500,9 +514,9 @@ $('ajouter').addEventListener('click', () => feuilleLigne());
 // Au retour dans l'appli, le mois en cours a pu changer (« Prévisionnel » devient « Réel » le 1er).
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  const m = C.moisDe(new Date());
+  const m = C.moisDe(new Date()), j = C.jourIso(new Date());
   dessinerHaut();
-  if (m !== courant) { courant = m; if (!$('feuille').open) afficher(); }
+  if (j !== aujourdhui) { courant = m; aujourdhui = j; if (!$('feuille').open) afficher(); }
 });
 appliquerTheme();
 if (firebaseConfig) D.demarrer(firebaseConfig, emulateur, surSession);

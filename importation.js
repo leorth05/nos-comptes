@@ -129,7 +129,7 @@ export function preparerImport(lu, data, courant, retirerDisparues = false) {
       if (neuf) { if (mois <= courant) m.mois[mois] = { ...f, reel: true }; bilan.fixes++; }
       else if (dejaFixes[k] === v) bilan.deja++;
       else if (!actuel || (dejaFixes[k] !== undefined && comme(ficheFixe(m, mois)) !== dejaFixes[k])) bilan.gardees.push(`${nomMois(mois)} : ${f.libelle}`);
-      else { const g = { ...f, categorie: f.categorie || (commun && Object.values(m.mois).concat(Object.values(m.versions)).find(x => x.categorie)?.categorie) || '' }; m.mois[mois] = mois <= courant ? { ...g, reel: true } : g; change = true; bilan.fixes++; }
+      else { const g = { ...f, categorie: f.categorie || (commun && Object.values(m.mois).concat(Object.values(m.versions)).find(x => x.categorie)?.categorie) || '' }, jour = ficheFixe(m, mois)?.jour; if (jour) g.jour = jour; m.mois[mois] = mois <= courant ? { ...g, reel: true } : g; change = true; bilan.fixes++; }
     }
     if (change) ops.push({ doc: ['modeles', id], valeur: m });
   }
